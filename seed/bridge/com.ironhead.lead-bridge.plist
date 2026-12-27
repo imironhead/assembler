@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Optional: auto-start the bridge at login.
+     Replace REPO_PATH and check PATH contains the folder where `claude` lives.
+     Install: cp to ~/Library/LaunchAgents/ then
+              launchctl load ~/Library/LaunchAgents/com.ironhead.lead-bridge.plist -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.ironhead.lead-bridge</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>REPO_PATH/.venv/bin/python</string>
+    <string>REPO_PATH/seed/bridge/telegram_bridge.py</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>REPO_PATH</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>REPO_PATH/.runtime/bridge.log</string>
+  <key>StandardErrorPath</key>
+  <string>REPO_PATH/.runtime/bridge.log</string>
+</dict>
+</plist>

@@ -436,9 +436,9 @@ final class TimelinePlayerController {
             height: drawH
         )
 
-        // CGContext origin is bottom-left; flip to draw image right-side up
-        ctx.translateBy(x: 0, y: frameH)
-        ctx.scaleBy(x: 1, y: -1)
+        // CGContext origin is bottom-left (y increases upward); Quartz draws CGImage
+        // right-side-up by placing image row 0 at rect.maxY, which maps to the top rows
+        // in memory (memory_row ≈ height - quartz_y). No flip needed.
         ctx.draw(cgImage, in: drawRect)
 
         return pb

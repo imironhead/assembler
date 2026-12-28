@@ -1,4 +1,5 @@
 import SwiftUI
+import AssemblerCore
 
 struct ContentView: View {
     @State private var project = Project()

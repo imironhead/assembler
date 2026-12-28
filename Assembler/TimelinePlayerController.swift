@@ -122,6 +122,8 @@ final class TimelinePlayerController {
         struct ItemSegment {
             let range: CMTimeRange
             let item: TimelineItem
+            // Preferred transform of the source video track (identity for image cards)
+            let preferredTransform: CGAffineTransform
         }
         var segments: [ItemSegment] = []
 
@@ -133,9 +135,12 @@ final class TimelinePlayerController {
                 let asset = AVURLAsset(url: clip.source.url)
                 let timeRange = CMTimeRange(start: clip.inPoint, end: clip.outPoint)
 
+                // Load the source video track's preferred transform for correct rendering
+                var clipTransform: CGAffineTransform = .identity
                 do {
                     let vTracks = try await asset.loadTracks(withMediaType: .video)
                     if let src = vTracks.first {
+                        clipTransform = (try? await src.load(.preferredTransform)) ?? .identity
                         try clipTrack.insertTimeRange(timeRange, of: src, at: insertionTime)
                     }
                 } catch {}
@@ -149,7 +154,8 @@ final class TimelinePlayerController {
 
                 let seg = ItemSegment(
                     range: CMTimeRange(start: insertionTime, duration: clip.duration),
-                    item: item
+                    item: item,
+                    preferredTransform: clipTransform
                 )
                 segments.append(seg)
                 insertionTime = insertionTime + clip.duration
@@ -173,7 +179,8 @@ final class TimelinePlayerController {
 
                 let seg = ItemSegment(
                     range: CMTimeRange(start: insertionTime, duration: card.duration),
-                    item: item
+                    item: item,
+                    preferredTransform: .identity
                 )
                 segments.append(seg)
                 insertionTime = insertionTime + card.duration
@@ -195,18 +202,18 @@ final class TimelinePlayerController {
 
             switch seg.item {
             case .clip:
-                // Show clipTrack at full opacity; imageTrack hidden
+                // Only reference the clip track. Referencing imageTrack when it has no
+                // segments for this time range can cause the compositor to silently fail
+                // and produce black frames.
                 let clipLI = AVMutableVideoCompositionLayerInstruction(assetTrack: clipTrack)
+                // Apply the source track's rotation/translation so the video renders correctly.
+                clipLI.setTransform(seg.preferredTransform, at: seg.range.start)
                 clipLI.setOpacity(1.0, at: seg.range.start)
-                let imageLI = AVMutableVideoCompositionLayerInstruction(assetTrack: imageTrack)
-                imageLI.setOpacity(0.0, at: seg.range.start)
-                instruction.layerInstructions = [clipLI, imageLI]
+                instruction.layerInstructions = [clipLI]
 
             case .imageCard(let card):
-                // Show imageTrack with fade-in and fade-out; clipTrack hidden
-                let clipLI = AVMutableVideoCompositionLayerInstruction(assetTrack: clipTrack)
-                clipLI.setOpacity(0.0, at: seg.range.start)
-
+                // Only reference the image track; imageCard MP4 is already at renderSize
+                // so no extra transform is needed.
                 let imageLI = AVMutableVideoCompositionLayerInstruction(assetTrack: imageTrack)
                 applyFadeRamps(
                     to: imageLI,
@@ -215,7 +222,7 @@ final class TimelinePlayerController {
                     fadeIn: card.fadeInDuration,
                     fadeOut: card.fadeOutDuration
                 )
-                instruction.layerInstructions = [imageLI, clipLI]
+                instruction.layerInstructions = [imageLI]
             }
 
             instructions.append(instruction)
@@ -231,6 +238,13 @@ final class TimelinePlayerController {
         player.replaceCurrentItem(with: playerItem)
         totalDuration = CMTimeGetSeconds(insertionTime)
         setupObservers()
+
+        // If the user pressed play while the composition was still being built,
+        // isPlaying is true but player.play() was a no-op (no item yet).
+        // Resume playback now that the item is ready.
+        if isPlaying {
+            player.play()
+        }
     }
 
     /// Applies fade-in and fade-out opacity ramps to a layer instruction.

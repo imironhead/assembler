@@ -20,6 +20,8 @@
 
 - **[D-013]** Git 流程採用 GitHub Flow：feature branch → PR → master，不開 dev branch。（Ironhead，2026-12-28）
 
+- **[D-014]** 底層影片處理核心採用 FFmpeg（lossless concat、字幕燒入）。App 需 bundle FFmpeg binary，不走 App Store。（Ironhead，2026-12-28）
+
 ## 待決定
 
 （無）

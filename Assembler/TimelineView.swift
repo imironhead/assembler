@@ -2,8 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Bottom panel: horizontal scroll view showing all timeline items with drag-to-reorder support.
+/// Shows insertion point indicators between items; the selected insertion point determines
+/// where new clips will be inserted.
 struct TimelineView: View {
     @Bindable var project: Project
+    /// The index at which new clips will be inserted (0 = before first, count = after last).
+    @Binding var insertionIndex: Int
+    /// Called when the user taps an existing clip card to open the editor.
+    var onClipTap: ((Int, Clip) -> Void)? = nil
 
     @State private var selectedItemID: UUID? = nil
     @State private var draggingID: UUID? = nil
@@ -27,26 +33,34 @@ struct TimelineView: View {
             Divider()
 
             if project.timeline.items.isEmpty {
-                // Empty state
-                HStack {
+                // Empty state — still show a single insertion point so user can see it's selected
+                HStack(spacing: 0) {
+                    insertionPointView(index: 0)
                     Spacer()
-                    Text("Add clips using the editor above")
+                    Text("Double-click a source to add clips")
                         .font(.system(size: 14))
                         .foregroundColor(.secondary)
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 8)
             } else {
-                // Horizontal scroll with cards
+                // Horizontal scroll with cards and insertion points interleaved
                 ScrollView(.horizontal, showsIndicators: true) {
-                    HStack(spacing: 8) {
-                        ForEach(project.timeline.items) { item in
+                    HStack(spacing: 0) {
+                        // Insertion point before the first card
+                        insertionPointView(index: 0)
+
+                        ForEach(Array(project.timeline.items.enumerated()), id: \.element.id) { idx, item in
                             TimelineItemCardView(
                                 item: item,
                                 isSelected: selectedItemID == item.id,
                                 onSelect: {
                                     selectedItemID = item.id
                                     isFocused = true
+                                    if case .clip(let clip) = item {
+                                        onClipTap?(idx, clip)
+                                    }
                                 },
                                 onDelete: { deleteItem(item) }
                             )
@@ -62,9 +76,13 @@ struct TimelineView: View {
                                     draggingID: $draggingID
                                 )
                             )
+
+                            // Insertion point after this card
+                            insertionPointView(index: idx + 1)
                         }
                     }
-                    .padding(8)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 4)
                 }
                 .focusable()
                 .focused($isFocused)
@@ -80,6 +98,28 @@ struct TimelineView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
+
+    // MARK: - Insertion point view
+
+    /// A tappable vertical bar indicating a position where new clips can be inserted.
+    @ViewBuilder
+    private func insertionPointView(index: Int) -> some View {
+        let isSelected = insertionIndex == index
+        ZStack {
+            Rectangle()
+                .fill(isSelected ? Color.accentColor : Color.gray.opacity(0.25))
+                .frame(width: isSelected ? 4 : 2, height: 80)
+        }
+        // Wide tap area so it's easy to click
+        .frame(width: 20)
+        .contentShape(Rectangle())
+        .animation(.easeInOut(duration: 0.1), value: isSelected)
+        .onTapGesture {
+            insertionIndex = index
+        }
+    }
+
+    // MARK: - Helpers
 
     private func deleteItem(_ item: TimelineItem) {
         guard let idx = project.timeline.items.firstIndex(where: { $0.id == item.id }) else { return }
@@ -128,7 +168,8 @@ private struct TimelineDropDelegate: DropDelegate {
 }
 
 #Preview {
+    @Previewable @State var insertionIndex = 0
     let project = Project()
-    return TimelineView(project: project)
+    return TimelineView(project: project, insertionIndex: $insertionIndex)
         .frame(width: 800, height: 180)
 }

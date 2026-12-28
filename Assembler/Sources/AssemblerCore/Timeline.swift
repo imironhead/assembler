@@ -28,6 +28,11 @@ public final class Timeline {
         }
     }
 
+    /// Inserts an item at the given index.
+    public func insert(_ item: TimelineItem, at index: Int) {
+        items.insert(item, at: index)
+    }
+
     /// Moves items from the given offsets to a destination index (compatible with SwiftUI List onMove).
     public func move(fromOffsets source: IndexSet, toOffset destination: Int) {
         let sortedSource = source.sorted()

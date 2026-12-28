@@ -22,6 +22,8 @@
 
 - **[D-014]** 底層影片處理核心採用 FFmpeg（lossless concat、字幕燒入）。App 需 bundle FFmpeg binary，不走 App Store。（Ironhead，2026-12-28）
 
+- **[D-015]** 同一源檔切多段為常用功能，M1 資料結構直接支援，不延後。（Ironhead，2026-12-28）
+
 ## 待決定
 
 （無）

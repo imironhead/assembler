@@ -1,0 +1,16 @@
+你是這個專案的 worker。
+
+請依序完成以下步驟：
+
+1. 讀 `seed/roles/worker.md` 了解你的角色與規範
+2. 讀 `CLAUDE.md`、`SPEC.md` 了解專案背景
+3. 執行 `gh issue view $ISSUE` 讀取你的任務
+4. 完成 issue 中所有驗收條件
+5. commit 並 push feature branch
+6. 執行以下指令在 issue 留言通知 lead：
+   gh issue comment $ISSUE --body "worker 完成，等 lead review。branch: $(git branch --show-current)"
+
+注意：
+- 不要開 PR（由 lead 負責）
+- 不要修改 STATUS.md、DECISIONS.md、ROADMAP.md
+- 有疑問在 issue 留言，不要自己猜測產品行為

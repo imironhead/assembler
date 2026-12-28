@@ -24,6 +24,9 @@
 
 - **[D-015]** 同一源檔切多段為常用功能，M1 資料結構直接支援，不延後。（Ironhead，2026-12-28）
 
+- **[D-016]** Worker 完成後自動在 GitHub issue 留言通知 lead，不靠輪詢。（Ironhead，2026-12-28）
+- **[D-017]** 派工機制：`seed/dispatch/run-worker.sh <issue>` 建 worktree、套 worker 權限、背景執行 `claude -p`。（lead 自行決定，2026-12-28）
+
 ## 待決定
 
 （無）

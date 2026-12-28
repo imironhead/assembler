@@ -23,6 +23,7 @@
 		AA000024DEADBEEF00000002 /* TimelinePreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000015DEADBEEF00000002 /* TimelinePreviewView.swift */; };
 		AA000025DEADBEEF00000001 /* TimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000025DEADBEEF00000002 /* TimelineView.swift */; };
 		AA000026DEADBEEF00000001 /* TimelineItemCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000026DEADBEEF00000002 /* TimelineItemCardView.swift */; };
+		AA000027DEADBEEF00000001 /* ImageCardEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000027DEADBEEF00000002 /* ImageCardEditorSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -43,6 +44,7 @@
 		AA000015DEADBEEF00000002 /* TimelinePreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelinePreviewView.swift; sourceTree = "<group>"; };
 		AA000025DEADBEEF00000002 /* TimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineView.swift; sourceTree = "<group>"; };
 		AA000026DEADBEEF00000002 /* TimelineItemCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineItemCardView.swift; sourceTree = "<group>"; };
+		AA000027DEADBEEF00000002 /* ImageCardEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCardEditorSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +70,7 @@
 				AA000015DEADBEEF00000002 /* TimelinePreviewView.swift */,
 				AA000025DEADBEEF00000002 /* TimelineView.swift */,
 				AA000026DEADBEEF00000002 /* TimelineItemCardView.swift */,
+				AA000027DEADBEEF00000002 /* ImageCardEditorSheet.swift */,
 				AA000034DEADBEEF00000001 /* AssemblerCore */,
 				AA000003DEADBEEF00000001 /* Assets.xcassets */,
 			);
@@ -187,6 +190,7 @@
 				AA000024DEADBEEF00000002 /* TimelinePreviewView.swift in Sources */,
 				AA000025DEADBEEF00000001 /* TimelineView.swift in Sources */,
 				AA000026DEADBEEF00000001 /* TimelineItemCardView.swift in Sources */,
+				AA000027DEADBEEF00000001 /* ImageCardEditorSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

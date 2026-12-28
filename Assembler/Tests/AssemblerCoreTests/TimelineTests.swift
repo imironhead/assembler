@@ -24,8 +24,35 @@ final class TimelineTests: XCTestCase {
         )
     }
 
-    private func makeImageCard() -> ImageCard {
-        ImageCard(url: URL(fileURLWithPath: "/fake/chapter.jpg"))
+    private func makeImageCard(
+        fadeInDuration: Double = 0.5,
+        fadeOutDuration: Double = 0.5
+    ) -> ImageCard {
+        ImageCard(
+            url: URL(fileURLWithPath: "/fake/chapter.jpg"),
+            fadeInDuration: fadeInDuration,
+            fadeOutDuration: fadeOutDuration
+        )
+    }
+
+    // MARK: - ImageCard fade fields
+
+    func testImageCardDefaultFadeDurations() {
+        let card = ImageCard(url: URL(fileURLWithPath: "/fake/chapter.jpg"))
+        XCTAssertEqual(card.fadeInDuration, 0.5, accuracy: 0.001)
+        XCTAssertEqual(card.fadeOutDuration, 0.5, accuracy: 0.001)
+    }
+
+    func testImageCardCustomFadeDurations() {
+        let card = makeImageCard(fadeInDuration: 1.0, fadeOutDuration: 2.0)
+        XCTAssertEqual(card.fadeInDuration, 1.0, accuracy: 0.001)
+        XCTAssertEqual(card.fadeOutDuration, 2.0, accuracy: 0.001)
+    }
+
+    func testImageCardZeroFadeDurations() {
+        let card = makeImageCard(fadeInDuration: 0.0, fadeOutDuration: 0.0)
+        XCTAssertEqual(card.fadeInDuration, 0.0, accuracy: 0.001)
+        XCTAssertEqual(card.fadeOutDuration, 0.0, accuracy: 0.001)
     }
 
     // MARK: - Append
@@ -94,7 +121,6 @@ final class TimelineTests: XCTestCase {
         timeline.append(.clip(clip2))
         timeline.append(.clip(clip3))
 
-        // Remove items at indices 0 and 2
         timeline.remove(atOffsets: IndexSet([0, 2]))
 
         XCTAssertEqual(timeline.items.count, 1)
@@ -116,7 +142,6 @@ final class TimelineTests: XCTestCase {
         timeline.append(.clip(clip2))
         timeline.append(.clip(clip3))
 
-        // Move clip3 (index 2) to position 0
         timeline.move(fromOffsets: IndexSet([2]), toOffset: 0)
 
         XCTAssertEqual(timeline.items.count, 3)
@@ -134,7 +159,6 @@ final class TimelineTests: XCTestCase {
         timeline.append(.clip(clip2))
         timeline.append(.clip(clip3))
 
-        // Move clip1 (index 0) to position 3 (end)
         timeline.move(fromOffsets: IndexSet([0]), toOffset: 3)
 
         XCTAssertEqual(timeline.items.count, 3)
@@ -150,7 +174,6 @@ final class TimelineTests: XCTestCase {
         timeline.append(.clip(clip1))
         timeline.append(.clip(clip2))
 
-        // Swap: move index 1 to position 0
         timeline.move(fromOffsets: IndexSet([1]), toOffset: 0)
 
         XCTAssertEqual(timeline.items[0].id, clip2.id)

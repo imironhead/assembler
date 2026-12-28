@@ -1,17 +1,15 @@
 import SwiftUI
 import AVKit
 
-/// Shows continuous preview playback of all clips in the timeline.
+/// Shows continuous preview playback of all timeline items (clips and image cards).
 /// Provides play/pause, jump-to-beginning controls, and a progress bar.
 struct TimelinePreviewView: View {
     let project: Project
 
     @State private var controller = TimelinePlayerController()
 
-    private var clips: [Clip] {
-        project.timeline.items.compactMap {
-            if case .clip(let c) = $0 { return c } else { return nil }
-        }
+    private var items: [TimelineItem] {
+        project.timeline.items
     }
 
     var body: some View {
@@ -34,10 +32,10 @@ struct TimelinePreviewView: View {
             .padding(.vertical, 10)
         }
         .onAppear {
-            controller.rebuild(from: clips)
+            controller.rebuild(from: items)
         }
         .onChange(of: project.timeline.items) { _, _ in
-            controller.rebuild(from: clips)
+            controller.rebuild(from: items)
         }
     }
 
@@ -102,13 +100,13 @@ struct TimelinePreviewView: View {
 
             Spacer()
 
-            // Clip count badge
-            if !clips.isEmpty {
-                Text("\(clips.count) clip\(clips.count == 1 ? "" : "s")")
+            // Item count badge
+            if !items.isEmpty {
+                Text("\(items.count) item\(items.count == 1 ? "" : "s")")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
             } else {
-                Text("No clips in timeline")
+                Text("No items in timeline")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
             }

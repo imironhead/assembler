@@ -10,6 +10,9 @@
 		AA000011DEADBEEF00000001 /* AssemblerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000001DEADBEEF00000001 /* AssemblerApp.swift */; };
 		AA000012DEADBEEF00000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000002DEADBEEF00000001 /* ContentView.swift */; };
 		AA000013DEADBEEF00000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000003DEADBEEF00000001 /* Assets.xcassets */; };
+		AA000082DEADBEEF00000001 /* AssemblerCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA000081DEADBEEF00000001 /* AssemblerCore */; };
+		AA000093DEADBEEF00000001 /* SourceListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000091DEADBEEF00000001 /* SourceListView.swift */; };
+		AA000094DEADBEEF00000001 /* SourceRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000092DEADBEEF00000001 /* SourceRowView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -17,6 +20,8 @@
 		AA000002DEADBEEF00000001 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		AA000003DEADBEEF00000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA000004DEADBEEF00000001 /* Assembler.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Assembler.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA000091DEADBEEF00000001 /* SourceListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceListView.swift; sourceTree = "<group>"; };
+		AA000092DEADBEEF00000001 /* SourceRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceRowView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -24,6 +29,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA000082DEADBEEF00000001 /* AssemblerCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -36,8 +42,18 @@
 				AA000001DEADBEEF00000001 /* AssemblerApp.swift */,
 				AA000002DEADBEEF00000001 /* ContentView.swift */,
 				AA000003DEADBEEF00000001 /* Assets.xcassets */,
+				AA000090DEADBEEF00000001 /* Views */,
 			);
 			path = Assembler;
+			sourceTree = "<group>";
+		};
+		AA000090DEADBEEF00000001 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				AA000091DEADBEEF00000001 /* SourceListView.swift */,
+				AA000092DEADBEEF00000001 /* SourceRowView.swift */,
+			);
+			path = Views;
 			sourceTree = "<group>";
 		};
 		AA000032DEADBEEF00000001 /* Products */ = {
@@ -72,6 +88,9 @@
 			dependencies = (
 			);
 			name = Assembler;
+			packageProductDependencies = (
+				AA000081DEADBEEF00000001 /* AssemblerCore */,
+			);
 			productName = Assembler;
 			productReference = AA000004DEADBEEF00000001 /* Assembler.app */;
 			productType = "com.apple.product-type.application";
@@ -100,6 +119,9 @@
 				Base,
 			);
 			mainGroup = AA000033DEADBEEF00000001;
+			packageReferences = (
+				AA000080DEADBEEF00000001 /* XCLocalSwiftPackageReference "Assembler" */,
+			);
 			productRefGroup = AA000032DEADBEEF00000001 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -127,6 +149,8 @@
 			files = (
 				AA000012DEADBEEF00000001 /* ContentView.swift in Sources */,
 				AA000011DEADBEEF00000001 /* AssemblerApp.swift in Sources */,
+				AA000093DEADBEEF00000001 /* SourceListView.swift in Sources */,
+				AA000094DEADBEEF00000001 /* SourceRowView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -264,7 +288,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ironhead.assembler;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -290,7 +314,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ironhead.assembler;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -322,6 +346,21 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		AA000080DEADBEEF00000001 /* XCLocalSwiftPackageReference "Assembler" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Assembler;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AA000081DEADBEEF00000001 /* AssemblerCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA000080DEADBEEF00000001 /* XCLocalSwiftPackageReference "Assembler" */;
+			productName = AssemblerCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 	};
 	rootObject = AA000061DEADBEEF00000001 /* Project object */;

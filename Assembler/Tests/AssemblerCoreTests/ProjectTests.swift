@@ -50,6 +50,30 @@ final class ProjectTests: XCTestCase {
         XCTAssertEqual(project.sources.count, 1)
     }
 
+    func testContainsSourceReturnsTrueForImportedURL() {
+        let project = Project()
+        let url = URL(fileURLWithPath: "/fake/video.mp4")
+        let source = SourceFile(url: url)
+        project.addSource(source)
+        XCTAssertTrue(project.containsSource(url: url))
+    }
+
+    func testContainsSourceReturnsFalseForUnknownURL() {
+        let project = Project()
+        let source = SourceFile(url: URL(fileURLWithPath: "/fake/video.mp4"))
+        project.addSource(source)
+        XCTAssertFalse(project.containsSource(url: URL(fileURLWithPath: "/fake/other.mp4")))
+    }
+
+    func testContainsSourceReturnsFalseAfterRemoval() {
+        let project = Project()
+        let url = URL(fileURLWithPath: "/fake/video.mp4")
+        let source = SourceFile(url: url)
+        project.addSource(source)
+        project.removeSource(id: source.id)
+        XCTAssertFalse(project.containsSource(url: url))
+    }
+
     func testProjectHoldsTimeline() {
         let timeline = Timeline()
         let source = SourceFile(url: URL(fileURLWithPath: "/fake/video.mp4"))

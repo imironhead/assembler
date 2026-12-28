@@ -6,14 +6,16 @@ struct ContentView: View {
 
     var body: some View {
         HSplitView {
+            // Left: source list
             SourceListView(project: project, selectedSource: $selectedSource)
                 .frame(minWidth: 200, maxWidth: 300)
 
+            // Center: clip editor for the selected source
             if let source = selectedSource {
                 ScrollView {
                     ClipEditorView(project: project, source: source)
                 }
-                .frame(minWidth: 500)
+                .frame(minWidth: 400)
             } else {
                 VStack {
                     Text("Select a source file to edit")
@@ -21,9 +23,14 @@ struct ContentView: View {
                         .foregroundColor(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 400)
             }
+
+            // Right: timeline preview with continuous playback
+            TimelinePreviewView(project: project)
+                .frame(minWidth: 320)
         }
-        .frame(minWidth: 800, minHeight: 600)
+        .frame(minWidth: 1050, minHeight: 600)
     }
 }
 

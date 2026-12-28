@@ -19,6 +19,8 @@
 		AA000020DEADBEEF00000001 /* Timeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000011DEADBEEF00000002 /* Timeline.swift */; };
 		AA000021DEADBEEF00000002 /* TimelineItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000012DEADBEEF00000002 /* TimelineItem.swift */; };
 		AA000022DEADBEEF00000002 /* ImageCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000013DEADBEEF00000002 /* ImageCard.swift */; };
+		AA000025DEADBEEF00000001 /* TimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000025DEADBEEF00000002 /* TimelineView.swift */; };
+		AA000026DEADBEEF00000001 /* TimelineItemCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000026DEADBEEF00000002 /* TimelineItemCardView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -35,6 +37,8 @@
 		AA000011DEADBEEF00000002 /* Timeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Timeline.swift; sourceTree = "<group>"; };
 		AA000012DEADBEEF00000002 /* TimelineItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineItem.swift; sourceTree = "<group>"; };
 		AA000013DEADBEEF00000002 /* ImageCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCard.swift; sourceTree = "<group>"; };
+		AA000025DEADBEEF00000002 /* TimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineView.swift; sourceTree = "<group>"; };
+		AA000026DEADBEEF00000002 /* TimelineItemCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineItemCardView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -56,6 +60,8 @@
 				AA000005DEADBEEF00000001 /* VideoPlayerView.swift */,
 				AA000006DEADBEEF00000001 /* SourceListView.swift */,
 				AA000007DEADBEEF00000001 /* ClipEditorView.swift */,
+				AA000025DEADBEEF00000002 /* TimelineView.swift */,
+				AA000026DEADBEEF00000002 /* TimelineItemCardView.swift */,
 				AA000034DEADBEEF00000001 /* AssemblerCore */,
 				AA000003DEADBEEF00000001 /* Assets.xcassets */,
 			);
@@ -171,6 +177,8 @@
 				AA000020DEADBEEF00000001 /* Timeline.swift in Sources */,
 				AA000021DEADBEEF00000002 /* TimelineItem.swift in Sources */,
 				AA000022DEADBEEF00000002 /* ImageCard.swift in Sources */,
+				AA000025DEADBEEF00000001 /* TimelineView.swift in Sources */,
+				AA000026DEADBEEF00000001 /* TimelineItemCardView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

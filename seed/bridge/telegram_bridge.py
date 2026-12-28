@@ -1,163 +1,48 @@
-"""Telegram bridge for the lead agent.
+"""Telegram front-end and event loop for the lead agent (bridge v2).
 
-Relays messages from one allowed Telegram user to Claude Code (headless mode)
-running inside the project repository. Work hours are controlled manually:
+Everything the lead reacts to goes through one queue:
+  - messages from Ironhead (always first)
+  - worker finished / failed            (watchers.watch_workers)
+  - CI results on the lead's PRs         (watchers.watch_ci)
+  - periodic check-ups while working     (watchers.heartbeat)
 
-  /work   start working (lead accepts messages, Mac is kept awake)
-  /pause  stop after the current turn finishes
-  /stop   stop immediately (kills the running turn)
-  /status show state
-  /new    start a fresh lead session (lead recovers from the state files)
+Commands:
+  /work    start working
+  /pause   stop taking new work; the running lead turn and workers finish
+  /stop    stop now: abort the lead turn and kill all workers
+  /status  show state
+  /new     start a fresh lead session (lead recovers from the state files)
 """
 
-import asyncio
-import json
-import logging
-import os
-import signal
-from pathlib import Path
+from __future__ import annotations
 
-from dotenv import load_dotenv
+import asyncio
+import logging
+
 from telegram import Update
 from telegram.constants import ChatAction
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    ContextTypes,
-    MessageHandler,
-    filters,
-)
+from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
-BRIDGE_DIR = Path(__file__).resolve().parent
-load_dotenv(BRIDGE_DIR / ".env")
+import lead
+import state as st
+import watchers
+import workers
+from config import ALLOWED_USER_ID, REPO_DIR, SILENT_PREFIX, TG_CHUNK, TOKEN
+from events import Event, queue
 
-TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
-ALLOWED_USER_ID = int(os.environ["TELEGRAM_ALLOWED_USER_ID"])
-REPO_DIR = Path(os.environ.get("REPO_DIR", BRIDGE_DIR.parent.parent)).resolve()
-CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")
-TURN_TIMEOUT_SEC = int(os.environ.get("TURN_TIMEOUT_SEC", "900"))
-
-ROLE_FILE = REPO_DIR / "seed" / "roles" / "lead.md"
-RUNTIME_DIR = REPO_DIR / ".runtime"
-STATE_FILE = RUNTIME_DIR / "bridge_state.json"
-TG_CHUNK = 4000  # Telegram limit is 4096 characters per message
-
-logging.basicConfig(
-    format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO
-)
+logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s %(message)s", level=logging.INFO)
 log = logging.getLogger("bridge")
 
-
-# ---------------------------------------------------------------- state ----
-
-def load_state() -> dict:
-    if STATE_FILE.exists():
-        try:
-            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            log.warning("State file is corrupt, starting fresh")
-    return {"active": False, "session_id": None, "last_cost_usd": None}
+# Set while working; the dispatcher waits on it before taking the next event.
+# Created in on_startup so it belongs to the bot's event loop.
+active_flag: asyncio.Event | None = None
+background_tasks: list[asyncio.Task] = []
 
 
-def save_state() -> None:
-    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
-
-
-state = load_state()
-turn_lock = asyncio.Lock()          # one lead turn at a time
-current_proc: asyncio.subprocess.Process | None = None
-caffeinate_proc: asyncio.subprocess.Process | None = None
-
-
-# ------------------------------------------------------------ keep awake ----
-
-async def start_caffeinate() -> None:
-    """Prevent idle sleep while working (macOS only)."""
-    global caffeinate_proc
-    if caffeinate_proc and caffeinate_proc.returncode is None:
-        return
-    try:
-        caffeinate_proc = await asyncio.create_subprocess_exec("caffeinate", "-i")
-    except FileNotFoundError:
-        log.warning("caffeinate not found (not macOS?), skipping")
-
-
-def stop_caffeinate() -> None:
-    global caffeinate_proc
-    if caffeinate_proc and caffeinate_proc.returncode is None:
-        caffeinate_proc.terminate()
-    caffeinate_proc = None
-
-
-# ------------------------------------------------------------- lead call ----
-
-def kill_current_turn() -> bool:
-    if current_proc and current_proc.returncode is None:
-        # Claude Code may spawn children, so kill the whole process group.
-        os.killpg(current_proc.pid, signal.SIGTERM)
-        return True
-    return False
-
-
-async def run_lead(prompt: str) -> str:
-    """Run one lead turn and return the reply text."""
-    global current_proc
-    args = [
-        CLAUDE_BIN,
-        "-p",
-        "--output-format", "json",
-        "--permission-mode", "acceptEdits",
-        "--append-system-prompt", ROLE_FILE.read_text(encoding="utf-8"),
-    ]
-    if state.get("session_id"):
-        args += ["--resume", state["session_id"]]
-
-    # The prompt goes through stdin so text starting with "-" is never
-    # parsed as a CLI flag.
-    current_proc = await asyncio.create_subprocess_exec(
-        *args,
-        cwd=REPO_DIR,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        start_new_session=True,
-    )
-    try:
-        out, err = await asyncio.wait_for(
-            current_proc.communicate(prompt.encode("utf-8")),
-            timeout=TURN_TIMEOUT_SEC,
-        )
-    except asyncio.TimeoutError:
-        kill_current_turn()
-        return f"⏱ 這輪超過 {TURN_TIMEOUT_SEC} 秒，已中止。"
-    finally:
-        returncode = current_proc.returncode
-        current_proc = None
-
-    if returncode in (-signal.SIGTERM, -signal.SIGKILL):
-        return "⏹ 這輪已被中止。"
-
-    try:
-        data = json.loads(out.decode("utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        tail = err.decode("utf-8", "replace")[-1500:]
-        return f"⚠️ lead 沒有正常回覆（exit {returncode}）。\n{tail}"
-
-    if data.get("session_id"):
-        state["session_id"] = data["session_id"]
-    state["last_cost_usd"] = data.get("total_cost_usd")
-    save_state()
-
-    reply = data.get("result") or "（lead 沒有輸出文字）"
-    if data.get("is_error"):
-        reply = "⚠️ " + reply
-    return reply
-
-
-# -------------------------------------------------------------- helpers ----
+# ------------------------------------------------------------------ helpers ----
 
 def split_message(text: str) -> list[str]:
+    """Split a long reply into chunks that fit in one Telegram message."""
     chunks = []
     while len(text) > TG_CHUNK:
         cut = text.rfind("\n", 0, TG_CHUNK)
@@ -169,98 +54,194 @@ def split_message(text: str) -> list[str]:
     return chunks
 
 
-async def keep_typing(update: Update) -> None:
-    while True:
-        await update.effective_chat.send_action(ChatAction.TYPING)
-        await asyncio.sleep(4)
+async def send(app: Application, text: str) -> None:
+    """Send text to Ironhead, split into several messages if needed."""
+    for chunk in split_message(text):
+        await app.bot.send_message(chat_id=ALLOWED_USER_ID, text=chunk)
 
 
-# ------------------------------------------------------------- handlers ----
-
-async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not state["active"]:
-        await update.message.reply_text("目前是收工狀態。要開工請傳 /work")
+def set_active(value: bool) -> None:
+    """Switch work hours on or off and persist the change."""
+    st.state["active"] = value
+    st.save()
+    if active_flag is None:
         return
-
-    if turn_lock.locked():
-        await update.message.reply_text("前一則還在處理，這則已排隊。")
-
-    async with turn_lock:
-        if not state["active"]:
-            await update.message.reply_text("已收工，這則沒有送出。")
-            return
-        typing = asyncio.create_task(keep_typing(update))
-        try:
-            reply = await run_lead(update.message.text)
-        finally:
-            typing.cancel()
-        for chunk in split_message(reply):
-            await update.message.reply_text(chunk)
-
-    if not state["active"]:
-        stop_caffeinate()
-        await update.message.reply_text("這輪做完了，已收工。")
-
-
-async def cmd_work(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    state["active"] = True
-    save_state()
-    await start_caffeinate()
-    await update.message.reply_text("開工。lead 已上線，Mac 會保持喚醒。")
-
-
-async def cmd_pause(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    state["active"] = False
-    save_state()
-    if turn_lock.locked():
-        await update.message.reply_text("收到，目前這輪做完就收工。")
+    if value:
+        active_flag.set()
     else:
-        stop_caffeinate()
-        await update.message.reply_text("已收工。")
+        active_flag.clear()
 
 
-async def cmd_stop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    state["active"] = False
-    save_state()
-    killed = kill_current_turn()
-    stop_caffeinate()
-    await update.message.reply_text(
-        "已立即停止，進行中的這輪被中止。" if killed else "已收工（沒有進行中的工作）。"
+def build_prompt(event: Event) -> str:
+    """Wrap an event as the text the lead receives."""
+    if event.kind == "user":
+        return event.text
+    return (
+        f"[系統事件：{event.kind}]\n{event.text}\n\n"
+        f"（這不是 Ironhead 傳的訊息。依照角色檔的「事件處理」規則處理；"
+        f"不需要通知 Ironhead 時，回覆以 {SILENT_PREFIX} 開頭。）"
     )
 
 
+async def keep_typing(app: Application) -> None:
+    """Show 'typing…' in the chat until cancelled."""
+    while True:
+        await app.bot.send_chat_action(chat_id=ALLOWED_USER_ID, action=ChatAction.TYPING)
+        await asyncio.sleep(4)
+
+
+# --------------------------------------------------------------- dispatcher ----
+
+async def dispatcher(app: Application) -> None:
+    """Take events off the queue one at a time and hand them to the lead."""
+    while True:
+        await active_flag.wait()
+        event = await queue.get()
+        if not st.state["active"]:
+            # Paused while waiting: keep the event for the next /work.
+            queue.requeue(event)
+            continue
+        await handle_event(app, event)
+
+
+async def handle_event(app: Application, event: Event) -> None:
+    """Run one lead turn for an event and deliver the reply."""
+    is_user = event.kind == "user"
+    typing = asyncio.create_task(keep_typing(app)) if is_user else None
+    try:
+        reply = await lead.run(build_prompt(event))
+    except Exception as exc:  # never let one bad turn kill the dispatcher
+        log.exception("Lead turn failed")
+        reply = f"⚠️ bridge 呼叫 lead 時出錯：{exc}"
+    finally:
+        if typing:
+            typing.cancel()
+
+    if not is_user and reply.startswith(SILENT_PREFIX):
+        log.info("Silent reply to %s event: %s", event.kind, reply[:200])
+    else:
+        prefix = "" if is_user else f"🔔 [{event.kind}] "
+        await send(app, prefix + reply)
+
+    if not st.state["active"] and not lead.is_running():
+        await send(app, "這輪做完了，lead 已停止接新工作。")
+
+
+# ------------------------------------------------------------------ handlers ----
+
+async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Queue a text message from Ironhead for the lead."""
+    if not st.state["active"]:
+        await update.message.reply_text("目前是收工狀態。要開工請傳 /work")
+        return
+    if lead.is_running() or queue.size() > 0:
+        await update.message.reply_text("lead 正在忙，這則已排隊（會優先處理）。")
+    queue.put_user(update.message.text)
+
+
+async def cmd_work(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Start working: accept messages and process queued events."""
+    set_active(True)
+    await watchers.caffeinate.sync()
+    pending = queue.size()
+    note = f"，佇列裡有 {pending} 件事待處理" if pending else ""
+    await update.message.reply_text(f"開工。lead 已上線{note}。")
+
+
+async def cmd_pause(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Stop taking new work; running lead turn and workers are allowed to finish."""
+    set_active(False)
+    busy = []
+    if lead.is_running():
+        busy.append("lead 這輪")
+    n = len(workers.running())
+    if n:
+        busy.append(f"{n} 個 worker")
+    if busy:
+        await update.message.reply_text(
+            f"收到。{'、'.join(busy)}做完就停；期間的事件會留到下次 /work。"
+        )
+    else:
+        await update.message.reply_text("已收工。")
+    await watchers.caffeinate.sync()
+
+
+async def cmd_stop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Stop immediately: abort the lead turn and kill every worker."""
+    set_active(False)
+    killed_lead = lead.kill()
+    killed_workers = workers.kill_all()
+    await watchers.caffeinate.sync()
+    parts = []
+    if killed_lead:
+        parts.append("lead 這輪")
+    if killed_workers:
+        parts.append(f"worker {', '.join(killed_workers)}")
+    msg = f"已立即停止：{'、'.join(parts)}已中止。" if parts else "已收工（沒有進行中的工作）。"
+    await update.message.reply_text(msg)
+
+
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    cost = state.get("last_cost_usd")
+    """Report work hours, lead session, queue and workers."""
+    cost = st.state.get("last_cost_usd")
+    running = workers.running()
     lines = [
-        f"狀態：{'開工中' if state['active'] else '收工'}",
-        f"處理中：{'是' if turn_lock.locked() else '否'}",
-        f"session：{state.get('session_id') or '（無）'}",
+        f"狀態：{'開工中' if st.state['active'] else '收工'}",
+        f"lead：{'處理中' if lead.is_running() else '閒置'}",
+        f"佇列：{queue.size()} 件",
+        f"worker：{', '.join(s['id'] for s in running) if running else '無'}",
+        f"session：{st.state.get('session_id') or '（無）'}",
         f"上一輪花費：{f'${cost:.4f}' if isinstance(cost, (int, float)) else '—'}",
     ]
     await update.message.reply_text("\n".join(lines))
 
 
 async def cmd_new(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if turn_lock.locked():
-        await update.message.reply_text("還有一輪在處理，等它結束再開新 session。")
+    """Forget the lead session so the next turn starts fresh from the state files."""
+    if lead.is_running():
+        await update.message.reply_text("lead 還在處理，等這輪結束再開新 session。")
         return
-    state["session_id"] = None
-    save_state()
-    await update.message.reply_text("下一則訊息會開新的 session，lead 會從狀態檔恢復。")
+    st.state["session_id"] = None
+    st.save()
+    await update.message.reply_text("下一輪會開新的 session，lead 會從狀態檔恢復。")
 
+
+# ------------------------------------------------------------------ lifecycle ----
 
 async def on_startup(app: Application) -> None:
-    if state["active"]:
-        await start_caffeinate()
-    log.info("Bridge started. repo=%s active=%s", REPO_DIR, state["active"])
+    """Restore work hours and start the background loops."""
+    global active_flag
+    active_flag = asyncio.Event()
+    if st.state["active"]:
+        active_flag.set()
+    for coro in (
+        dispatcher(app),
+        watchers.watch_workers(),
+        watchers.watch_ci(),
+        watchers.heartbeat(),
+        watchers.caffeinate.loop(),
+    ):
+        background_tasks.append(asyncio.create_task(coro))
+    log.info("Bridge v2 started. repo=%s active=%s", REPO_DIR, st.state["active"])
+
+
+async def on_shutdown(app: Application) -> None:
+    """Cancel background loops and release caffeinate."""
+    for task in background_tasks:
+        task.cancel()
+    watchers.caffeinate.stop()
 
 
 def main() -> None:
+    """Build the Telegram application and run it until interrupted."""
+    if not TOKEN or not ALLOWED_USER_ID:
+        raise SystemExit("TELEGRAM_BOT_TOKEN and TELEGRAM_ALLOWED_USER_ID must be set in seed/bridge/.env")
     app = (
         Application.builder()
         .token(TOKEN)
         .concurrent_updates(True)  # lets /stop work while a turn is running
         .post_init(on_startup)
+        .post_shutdown(on_shutdown)
         .build()
     )
     me = filters.User(user_id=ALLOWED_USER_ID)  # everyone else is ignored
@@ -270,10 +251,7 @@ def main() -> None:
     app.add_handler(CommandHandler("status", cmd_status, filters=me))
     app.add_handler(CommandHandler("new", cmd_new, filters=me))
     app.add_handler(MessageHandler(me & filters.TEXT & ~filters.COMMAND, on_message))
-    try:
-        app.run_polling()
-    finally:
-        stop_caffeinate()
+    app.run_polling()
 
 
 if __name__ == "__main__":

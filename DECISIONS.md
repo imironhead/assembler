@@ -11,6 +11,13 @@
 - **[D-005]** lead 跑在 Ironhead 的 Mac 上，工時由他透過 Telegram 手動開工與收工。（Ironhead，2026-12-27）
 - **[D-006]** 與 lead 溝通的管道：Telegram 用來討論；Orca 或 GitHub 用來操作與留紀錄。（Ironhead，2026-12-27）
 
+- **[D-007]** 平台：macOS only。（Ironhead，2026-12-27）
+- **[D-008]** 技術選型：原生 Swift/SwiftUI。（Ironhead，2026-12-27）
+- **[D-009]** 預覽時不顯示字幕，只看畫面，以換取流暢度。（Ironhead，2026-12-27）
+- **[D-010]** 字幕由使用者手動輸入（無自動語音辨識）。（Ironhead，2026-12-27）
+- **[D-011]** 輸出模式：(a) 無字幕時 lossless concat（快）；(b) 有字幕可選擇燒入畫面（re-encode）或匯出 SRT 檔。（Ironhead，2026-12-27）
+- **[D-012]** UI 原則：字體大、功能單純，適合老花眼使用。（Ironhead，2026-12-27）
+
 ## 待決定
 
 （無）

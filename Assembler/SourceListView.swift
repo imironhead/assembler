@@ -2,16 +2,34 @@ import SwiftUI
 import AVFoundation
 
 /// Left panel: lists all imported source files and allows importing new ones.
+/// Double-clicking a source opens the clip editor sheet.
 struct SourceListView: View {
     @Bindable var project: Project
     @Binding var selectedSource: SourceFile?
+    /// Called when the user double-clicks a source file to create a new clip.
+    var onDoubleClick: (SourceFile) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 0) {
-            List(project.sources, selection: $selectedSource) { source in
+            List(project.sources) { source in
                 Text(source.url.lastPathComponent)
                     .font(.system(size: 14))
-                    .tag(source)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .listRowBackground(
+                        selectedSource?.id == source.id
+                            ? Color.accentColor.opacity(0.15)
+                            : Color.clear
+                    )
+                    // Double-click: open clip editor sheet
+                    .onTapGesture(count: 2) {
+                        selectedSource = source
+                        onDoubleClick(source)
+                    }
+                    // Single-click: select for visual feedback
+                    .onTapGesture(count: 1) {
+                        selectedSource = source
+                    }
             }
             .listStyle(.sidebar)
             .frame(minWidth: 200)

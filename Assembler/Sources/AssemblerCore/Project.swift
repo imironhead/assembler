@@ -24,4 +24,9 @@ public final class Project {
     public func removeSource(id: UUID) {
         sources.removeAll { $0.id == id }
     }
+
+    /// Returns true if a source file with the given URL is already in the project.
+    public func containsSource(url: URL) -> Bool {
+        sources.contains { $0.url == url }
+    }
 }

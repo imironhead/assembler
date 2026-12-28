@@ -27,6 +27,12 @@
 - **[D-016]** Worker 完成後自動在 GitHub issue 留言通知 lead，不靠輪詢。（Ironhead，2026-12-28）
 - **[D-017]** 派工機制：`seed/dispatch/run-worker.sh <issue>` 建 worktree、套 worker 權限、背景執行 `claude -p`。（lead 自行決定，2026-12-28）
 
+- **[D-018]** 主視窗 UX 重構：三欄改為「素材列表 + 連續預覽」兩欄，底部保留 timeline；片段編輯改為彈出視窗。（Ironhead，2026-12-28）
+- **[D-019]** 插入流程：在 timeline 選插入位置（預設尾端）→ 彈出編輯視窗設 in/out → 確認後插入指定位置。點既有片段也會開相同視窗編輯。（Ironhead，2026-12-28）
+- **[D-020]** 素材列表保留（方案 A）：先 import 一批影片，之後任意重複取用，不用每次重開檔案。（Ironhead，2026-12-28）
+- **[D-021]** title card（ImageCard）與相鄰影片之間需有淡出淡入過渡效果。（Ironhead，2026-12-28）
+- **[D-022]** UX 重構排在 M2 第一張票，先做好 layout 再疊 image card 功能。（lead 自行決定，2026-12-28）
+
 ## 待決定
 
 （無）

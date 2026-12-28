@@ -11,8 +11,9 @@
 - lead 首次上線，與 Ironhead 確認溝通方式
 
 ## 下一步
-- 與 Ironhead 討論產品簡介、MVP 範圍、技術方向
+- 建立 Xcode 專案骨架（SwiftUI，macOS）
 - 建立驗收系統與派工系統
+- 規劃 M1 工作票
 
 ## 卡住
 - 無

@@ -24,6 +24,9 @@
 		AA000025DEADBEEF00000001 /* TimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000025DEADBEEF00000002 /* TimelineView.swift */; };
 		AA000026DEADBEEF00000001 /* TimelineItemCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000026DEADBEEF00000002 /* TimelineItemCardView.swift */; };
 		AA000027DEADBEEF00000001 /* ImageCardEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000027DEADBEEF00000002 /* ImageCardEditorSheet.swift */; };
+		AA000028DEADBEEF00000001 /* FFmpegExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000028DEADBEEF00000002 /* FFmpegExporter.swift */; };
+		AA000029DEADBEEF00000001 /* ExportProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000029DEADBEEF00000002 /* ExportProgressView.swift */; };
+		AA000030DEADBEEF00000001 /* ffmpeg in Resources */ = {isa = PBXBuildFile; fileRef = AA000030DEADBEEF00000002 /* ffmpeg */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -45,6 +48,9 @@
 		AA000025DEADBEEF00000002 /* TimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineView.swift; sourceTree = "<group>"; };
 		AA000026DEADBEEF00000002 /* TimelineItemCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineItemCardView.swift; sourceTree = "<group>"; };
 		AA000027DEADBEEF00000002 /* ImageCardEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCardEditorSheet.swift; sourceTree = "<group>"; };
+		AA000028DEADBEEF00000002 /* FFmpegExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FFmpegExporter.swift; sourceTree = "<group>"; };
+		AA000029DEADBEEF00000002 /* ExportProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportProgressView.swift; sourceTree = "<group>"; };
+		AA000030DEADBEEF00000002 /* ffmpeg */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; path = ffmpeg; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -71,10 +77,21 @@
 				AA000025DEADBEEF00000002 /* TimelineView.swift */,
 				AA000026DEADBEEF00000002 /* TimelineItemCardView.swift */,
 				AA000027DEADBEEF00000002 /* ImageCardEditorSheet.swift */,
+				AA000028DEADBEEF00000002 /* FFmpegExporter.swift */,
+				AA000029DEADBEEF00000002 /* ExportProgressView.swift */,
 				AA000034DEADBEEF00000001 /* AssemblerCore */,
+				AA000035DEADBEEF00000001 /* Resources */,
 				AA000003DEADBEEF00000001 /* Assets.xcassets */,
 			);
 			path = Assembler;
+			sourceTree = "<group>";
+		};
+		AA000035DEADBEEF00000001 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				AA000030DEADBEEF00000002 /* ffmpeg */,
+			);
+			path = Resources;
 			sourceTree = "<group>";
 		};
 		AA000034DEADBEEF00000001 /* AssemblerCore */ = {
@@ -165,6 +182,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA000013DEADBEEF00000001 /* Assets.xcassets in Resources */,
+				AA000030DEADBEEF00000001 /* ffmpeg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -191,6 +209,8 @@
 				AA000025DEADBEEF00000001 /* TimelineView.swift in Sources */,
 				AA000026DEADBEEF00000001 /* TimelineItemCardView.swift in Sources */,
 				AA000027DEADBEEF00000001 /* ImageCardEditorSheet.swift in Sources */,
+				AA000028DEADBEEF00000001 /* FFmpegExporter.swift in Sources */,
+				AA000029DEADBEEF00000001 /* ExportProgressView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

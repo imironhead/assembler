@@ -1,5 +1,14 @@
 import SwiftUI
 import CoreMedia
+import UniformTypeIdentifiers
+
+// MARK: - Export alert helper
+
+private struct ExportAlertInfo: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+}
 
 struct ContentView: View {
     @State private var project = Project()
@@ -11,6 +20,12 @@ struct ContentView: View {
     @State private var clipEditorContext: ClipEditorContext? = nil
     /// Non-nil when the image card editor sheet is open.
     @State private var imageCardEditorSource: SourceFile? = nil
+    /// FFmpeg export engine.
+    @State private var exporter = FFmpegExporter()
+    /// True while the export progress sheet is visible.
+    @State private var showExportProgress = false
+    /// Non-nil when a success or error alert should be presented after export.
+    @State private var exportAlert: ExportAlertInfo? = nil
 
     var body: some View {
         VSplitView {
@@ -48,6 +63,26 @@ struct ContentView: View {
             if insertionIndex > newCount {
                 insertionIndex = newCount
             }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Export") {
+                    initiateExport()
+                }
+                .disabled(project.timeline.items.isEmpty)
+            }
+        }
+        .sheet(isPresented: $showExportProgress) {
+            ExportProgressView(exporter: exporter) {
+                showExportProgress = false
+            }
+        }
+        .alert(item: $exportAlert) { info in
+            Alert(
+                title: Text(info.title),
+                message: Text(info.message),
+                dismissButton: .default(Text("OK"))
+            )
         }
         .sheet(item: $clipEditorContext) { context in
             ClipEditorSheet(
@@ -111,6 +146,35 @@ struct ContentView: View {
             updatedClip.inPoint = inPoint
             updatedClip.outPoint = outPoint
             project.timeline.items[index] = .clip(updatedClip)
+        }
+    }
+
+    // MARK: - Export
+
+    private func initiateExport() {
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [UTType.mpeg4Movie]
+        savePanel.nameFieldStringValue = "output.mp4"
+        savePanel.canCreateDirectories = true
+
+        guard savePanel.runModal() == .OK, let outputURL = savePanel.url else { return }
+
+        showExportProgress = true
+        exporter.export(items: project.timeline.items, to: outputURL) { result in
+            showExportProgress = false
+            switch result {
+            case .success(let url):
+                exportAlert = ExportAlertInfo(
+                    title: "匯出完成",
+                    message: url.lastPathComponent
+                )
+            case .failure(let error):
+                if case ExportError.cancelled = error { return }
+                exportAlert = ExportAlertInfo(
+                    title: "匯出失敗",
+                    message: error.localizedDescription
+                )
+            }
         }
     }
 

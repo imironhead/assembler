@@ -18,6 +18,8 @@
 - **[D-011]** 輸出模式：(a) 無字幕時 lossless concat（快）；(b) 有字幕可選擇燒入畫面（re-encode）或匯出 SRT 檔。（Ironhead，2026-12-27）
 - **[D-012]** UI 原則：字體大、功能單純，適合老花眼使用。（Ironhead，2026-12-27）
 
+- **[D-013]** Git 流程採用 GitHub Flow：feature branch → PR → master，不開 dev branch。（Ironhead，2026-12-28）
+
 ## 待決定
 
 （無）

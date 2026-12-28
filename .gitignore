@@ -1,0 +1,25 @@
+# Claude Code local settings
+.claude/
+
+# Project runtime
+.runtime/
+seed/bridge/.env
+
+# Python
+.venv/
+__pycache__/
+
+# Logs
+*.log
+
+# macOS
+.DS_Store
+
+# Swift / Xcode
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+DerivedData/
+.build/
+*.o
+*.d

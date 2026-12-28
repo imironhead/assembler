@@ -10,6 +10,15 @@
 		AA000011DEADBEEF00000001 /* AssemblerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000001DEADBEEF00000001 /* AssemblerApp.swift */; };
 		AA000012DEADBEEF00000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000002DEADBEEF00000001 /* ContentView.swift */; };
 		AA000013DEADBEEF00000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000003DEADBEEF00000001 /* Assets.xcassets */; };
+		AA000014DEADBEEF00000001 /* VideoPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000005DEADBEEF00000001 /* VideoPlayerView.swift */; };
+		AA000015DEADBEEF00000001 /* SourceListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000006DEADBEEF00000001 /* SourceListView.swift */; };
+		AA000016DEADBEEF00000001 /* ClipEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000007DEADBEEF00000001 /* ClipEditorView.swift */; };
+		AA000017DEADBEEF00000001 /* Project.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000008DEADBEEF00000001 /* Project.swift */; };
+		AA000018DEADBEEF00000001 /* SourceFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000009DEADBEEF00000001 /* SourceFile.swift */; };
+		AA000019DEADBEEF00000001 /* Clip.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000010DEADBEEF00000001 /* Clip.swift */; };
+		AA000020DEADBEEF00000001 /* Timeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000011DEADBEEF00000002 /* Timeline.swift */; };
+		AA000021DEADBEEF00000002 /* TimelineItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000012DEADBEEF00000002 /* TimelineItem.swift */; };
+		AA000022DEADBEEF00000002 /* ImageCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000013DEADBEEF00000002 /* ImageCard.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -17,6 +26,15 @@
 		AA000002DEADBEEF00000001 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		AA000003DEADBEEF00000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA000004DEADBEEF00000001 /* Assembler.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Assembler.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA000005DEADBEEF00000001 /* VideoPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlayerView.swift; sourceTree = "<group>"; };
+		AA000006DEADBEEF00000001 /* SourceListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceListView.swift; sourceTree = "<group>"; };
+		AA000007DEADBEEF00000001 /* ClipEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipEditorView.swift; sourceTree = "<group>"; };
+		AA000008DEADBEEF00000001 /* Project.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Project.swift; sourceTree = "<group>"; };
+		AA000009DEADBEEF00000001 /* SourceFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceFile.swift; sourceTree = "<group>"; };
+		AA000010DEADBEEF00000001 /* Clip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Clip.swift; sourceTree = "<group>"; };
+		AA000011DEADBEEF00000002 /* Timeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Timeline.swift; sourceTree = "<group>"; };
+		AA000012DEADBEEF00000002 /* TimelineItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineItem.swift; sourceTree = "<group>"; };
+		AA000013DEADBEEF00000002 /* ImageCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCard.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -35,9 +53,26 @@
 			children = (
 				AA000001DEADBEEF00000001 /* AssemblerApp.swift */,
 				AA000002DEADBEEF00000001 /* ContentView.swift */,
+				AA000005DEADBEEF00000001 /* VideoPlayerView.swift */,
+				AA000006DEADBEEF00000001 /* SourceListView.swift */,
+				AA000007DEADBEEF00000001 /* ClipEditorView.swift */,
+				AA000034DEADBEEF00000001 /* AssemblerCore */,
 				AA000003DEADBEEF00000001 /* Assets.xcassets */,
 			);
 			path = Assembler;
+			sourceTree = "<group>";
+		};
+		AA000034DEADBEEF00000001 /* AssemblerCore */ = {
+			isa = PBXGroup;
+			children = (
+				AA000008DEADBEEF00000001 /* Project.swift */,
+				AA000009DEADBEEF00000001 /* SourceFile.swift */,
+				AA000010DEADBEEF00000001 /* Clip.swift */,
+				AA000011DEADBEEF00000002 /* Timeline.swift */,
+				AA000012DEADBEEF00000002 /* TimelineItem.swift */,
+				AA000013DEADBEEF00000002 /* ImageCard.swift */,
+			);
+			path = Sources/AssemblerCore;
 			sourceTree = "<group>";
 		};
 		AA000032DEADBEEF00000001 /* Products */ = {
@@ -127,6 +162,15 @@
 			files = (
 				AA000012DEADBEEF00000001 /* ContentView.swift in Sources */,
 				AA000011DEADBEEF00000001 /* AssemblerApp.swift in Sources */,
+				AA000014DEADBEEF00000001 /* VideoPlayerView.swift in Sources */,
+				AA000015DEADBEEF00000001 /* SourceListView.swift in Sources */,
+				AA000016DEADBEEF00000001 /* ClipEditorView.swift in Sources */,
+				AA000017DEADBEEF00000001 /* Project.swift in Sources */,
+				AA000018DEADBEEF00000001 /* SourceFile.swift in Sources */,
+				AA000019DEADBEEF00000001 /* Clip.swift in Sources */,
+				AA000020DEADBEEF00000001 /* Timeline.swift in Sources */,
+				AA000021DEADBEEF00000002 /* TimelineItem.swift in Sources */,
+				AA000022DEADBEEF00000002 /* ImageCard.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -185,7 +229,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -241,7 +285,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -264,7 +308,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ironhead.assembler;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -290,7 +334,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ironhead.assembler;
 				PRODUCT_NAME = "$(TARGET_NAME)";

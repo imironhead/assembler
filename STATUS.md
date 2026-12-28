@@ -1,6 +1,6 @@
 # 狀態
 
-**階段**：M1 完成，待驗收
+**階段**：M2 完成，待驗收
 **更新**：2026-12-28
 
 ## 已完成（Phase 0）
@@ -18,14 +18,17 @@
 - #9 Clip editor（in/out 點）✓
 - #10 Timeline 拖拉排序 ✓
 - #11 連續預覽播放 ✓
-- 修正 import AssemblerCore 建置錯誤 ✓
+
+## 已完成（M2）
+- #25 UX 重構（主視窗兩欄 + 彈出編輯視窗 + 插入點）✓
+- #26 圖片卡（import jpg/png、插入 timeline、fade-in/out、預覽）✓
 
 ## 進行中
 - 無
 
 ## 下一步
-- Ironhead 驗收 M1（build + 功能測試）
-- 通過後開始 M2（圖片卡片）
+- Ironhead 驗收 M2
+- 通過後開始 M3（FFmpeg lossless concat 輸出）
 
 ## 卡住
 - 無

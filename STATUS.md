@@ -13,15 +13,18 @@
 - M1 工作票建立（issues #6~#11）
 
 ## 進行中
-- 等待 coding agent 開始 M1
+- #10 Timeline 拖拉排序（worker 執行中）
+- #11 連續預覽播放（worker 執行中）
 
-## 下一步（M1 建議執行順序）
-1. #6 Xcode 專案骨架
-2. #7 核心資料模型
-3. #8 匯入影片檔
-4. #9 Clip editor（in/out 點）
-5. #10 Timeline 拖拉排序
-6. #11 連續預覽播放
+## 已完成（M1）
+- #6 Xcode 專案骨架 ✓
+- #7 核心資料模型 ✓
+- #8 匯入影片檔 ✓
+- #9 Clip editor（in/out 點）✓
+- 修正 ContentView.swift import AssemblerCore 錯誤（PR #20）✓
+
+## 下一步
+- 等 #10、#11 完成後 → M1 收尾，更新 ROADMAP，開始 M2
 
 ## 卡住
 - 無

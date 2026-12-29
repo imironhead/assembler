@@ -38,6 +38,10 @@ private struct VideoInfo {
     let width: Int
     let height: Int
     let fps: Double
+    /// The video codec used by the source clips (e.g. "h264", "hevc").
+    /// Image card segments must be encoded with the same codec so that
+    /// concat -c copy produces a valid, single-codec output stream.
+    let codecName: String
 }
 
 // MARK: - FFmpegExporter
@@ -235,6 +239,7 @@ final class FFmpegExporter: @unchecked Sendable {
         let naturalSize = try await track.load(.naturalSize)
         let transform = try await track.load(.preferredTransform)
         let nominalFrameRate = try await track.load(.nominalFrameRate)
+        let formatDescriptions = try await track.load(.formatDescriptions)
 
         // Apply the preferred transform to get display-oriented dimensions
         // (handles portrait videos where width/height are swapped by rotation).
@@ -252,7 +257,17 @@ final class FFmpegExporter: @unchecked Sendable {
 
         let fps = nominalFrameRate > 0 ? Double(nominalFrameRate) : 30.0
 
-        return VideoInfo(width: width, height: height, fps: fps)
+        // Detect codec from the track's format descriptions.
+        // iPhone typically records in HEVC (H.265); older devices use H.264.
+        var codecName = "h264"
+        if let desc = formatDescriptions.first {
+            let fourCC = CMFormatDescriptionGetMediaSubType(desc)
+            if fourCC == kCMVideoCodecType_HEVC {
+                codecName = "hevc"
+            }
+        }
+
+        return VideoInfo(width: width, height: height, fps: fps, codecName: codecName)
     }
 
     // MARK: - Clip segment extraction
@@ -333,20 +348,29 @@ final class FFmpegExporter: @unchecked Sendable {
         }
         let vf = filterParts.joined(separator: ",")
 
-        let args: [String] = [
+        // Use the same codec as the source clips so that concat -c copy
+        // produces a single-codec stream. Without this, HEVC clips + H.264
+        // image cards cause the player to show black frames for the image card.
+        let encoder = videoInfo.codecName == "hevc" ? "libx265" : "libx264"
+        var args: [String] = [
             "-y",
             "-loop", "1",
             "-i", imageCard.url.path,
             "-t", String(format: "%.6f", duration),
             "-vf", vf,
             "-r", String(format: "%.6f", videoInfo.fps),
-            "-c:v", "libx264",
+            "-c:v", encoder,
             "-preset", "fast",
             "-pix_fmt", "yuv420p",
             "-an",
             "-f", "mpegts",   // Use MPEG-TS so the concat demuxer handles mixed stream layouts robustly
             outputURL.path
         ]
+        // libx265 requires the -tag:v flag to ensure MPEG-TS marks the stream
+        // as HEVC so the concat demuxer and player identify it correctly.
+        if encoder == "libx265" {
+            args.insert(contentsOf: ["-tag:v", "hvc1"], at: args.count - 1)
+        }
 
         let (exitCode, stderr) = try await runProcess(path: ffmpegPath, arguments: args)
         guard exitCode == 0 else {

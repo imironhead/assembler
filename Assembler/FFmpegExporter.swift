@@ -247,7 +247,8 @@ final class FFmpegExporter: @unchecked Sendable {
             try await runConcatDemuxer(
                 ffmpegPath: ffmpegPath,
                 listURL: listURL,
-                outputURL: outputURL
+                outputURL: outputURL,
+                videoInfo: videoInfo
             )
         }
 
@@ -434,16 +435,24 @@ final class FFmpegExporter: @unchecked Sendable {
     private func runConcatDemuxer(
         ffmpegPath: String,
         listURL: URL,
-        outputURL: URL
+        outputURL: URL,
+        videoInfo: VideoInfo
     ) async throws {
-        let args = [
+        var args = [
             "-y",
             "-f",    "concat",
             "-safe", "0",
             "-i",    listURL.path,
             "-c",    "copy",
-            outputURL.path
         ]
+        // Apple QuickTime and Finder require the hvc1 codec tag for HEVC in MP4.
+        // FFmpeg defaults to hev1 when copying HEVC from MPEG-TS; macOS cannot play hev1.
+        if videoInfo.codecName == "hevc" {
+            args += ["-tag:v", "hvc1"]
+        }
+        // Place the moov atom at the beginning so QuickTime can open the file without
+        // seeking to the end first (also helps Finder thumbnail/preview generation).
+        args += ["-movflags", "+faststart", outputURL.path]
 
         let (exitCode, stderr) = try await runProcess(path: ffmpegPath, arguments: args)
         guard exitCode == 0 else {
@@ -484,7 +493,14 @@ final class FFmpegExporter: @unchecked Sendable {
         let encoder = videoInfo.codecName == "hevc" ? "libx265" : "libx264"
         let crf     = videoInfo.codecName == "hevc" ? "23" : "18"
         args += ["-c:v", encoder, "-preset", "fast", "-crf", crf, "-pix_fmt", "yuv420p"]
-        args += ["-an", outputURL.path]
+        // Apple QuickTime and Finder require the hvc1 codec tag for HEVC in MP4.
+        // libx265 defaults to hev1; macOS cannot play hev1.
+        if videoInfo.codecName == "hevc" {
+            args += ["-tag:v", "hvc1"]
+        }
+        // Place the moov atom at the beginning so QuickTime can open the file without
+        // seeking to the end first (also helps Finder thumbnail/preview generation).
+        args += ["-movflags", "+faststart", "-an", outputURL.path]
 
         let (exitCode, stderr) = try await runProcess(path: ffmpegPath, arguments: args)
         guard exitCode == 0 else {

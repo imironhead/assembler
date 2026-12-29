@@ -58,8 +58,8 @@ private struct VideoInfo {
 ///    - Mixed (clips + image cards): concat *video filter* with re-encoding.
 ///      The concat demuxer cannot be used here because it initialises its
 ///      decoder from the first segment's VPS/SPS/PPS and does not propagate
-///      parameter-set changes from later segments.  The hardware encoder
-///      (iPhone) and the software encoder (libx264/libx265) produce
+///      parameter-set changes from later segments.  The camera hardware encoder
+///      and the software encoder (libx264/libx265) produce
 ///      incompatible parameter sets, so the decoder outputs black frames for
 ///      image-card segments.  The concat filter avoids this by independently
 ///      decoding each input before concatenating the frames.
@@ -223,7 +223,7 @@ final class FFmpegExporter: @unchecked Sendable {
             // decodes each input and concatenates decoded frames.  The concat
             // demuxer fails here because it initialises the decoder from the
             // first segment's VPS/SPS/PPS and does not propagate parameter-set
-            // changes from later segments; the hardware encoder (iPhone) and
+            // changes from later segments; the camera hardware encoder and
             // software encoder (libx264/libx265) produce incompatible parameter
             // sets, so the decoder outputs black frames for any segment whose
             // parameters differ from the first.
@@ -289,7 +289,7 @@ final class FFmpegExporter: @unchecked Sendable {
         let fps = nominalFrameRate > 0 ? Double(nominalFrameRate) : 30.0
 
         // Detect codec from the track's format descriptions.
-        // iPhone typically records in HEVC (H.265); older devices use H.264.
+        // Cameras typically record in HEVC (H.265); older devices use H.264.
         var codecName = "h264"
         if let desc = formatDescriptions.first {
             let fourCC = CMFormatDescriptionGetMediaSubType(desc)

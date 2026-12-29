@@ -17,6 +17,9 @@ DEFAULT_STATE = {
     "active": False,
     "session_id": None,
     "last_cost_usd": None,
+    "session_turns": 0,           # turns run in the current lead session
+    "last_input_tokens": None,    # total input tokens of the last turn
+    "rotate_pending": False,      # start a fresh session before the next turn
     "notified": [],
 }
 

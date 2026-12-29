@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The only dispatch command the lead is allowed to run:
-#   ./seed/dispatch/run-worker.sh <issue-number>              start a worker
-#   ./seed/dispatch/run-worker.sh <issue-number> --continue   send it back with feedback
+#   ./seed/dispatch/run-engineer.sh <issue-number>              start an engineer
+#   ./seed/dispatch/run-engineer.sh <issue-number> --continue   send it back with feedback
+#   add --strong to use the strong model from the first round
 # All rules live in dispatch.py; this wrapper only chooses a Python interpreter.
 
 set -euo pipefail

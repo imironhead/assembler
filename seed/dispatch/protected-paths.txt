@@ -1,4 +1,4 @@
-# Paths a worker must not change. dispatch.py checks the worker's branch
+# Paths an engineer must not change. dispatch.py checks the engineer's branch
 # against these patterns and flags any match in the status the lead receives.
 # Add the test directories here once the project's test layout is decided.
 .github/*

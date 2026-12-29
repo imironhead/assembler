@@ -17,7 +17,7 @@ class Event:
 
     priority: int
     seq: int
-    kind: str = field(compare=False)        # "user", "worker", "ci", "heartbeat"
+    kind: str = field(compare=False)        # "user", "engineer", "ci", "heartbeat"
     text: str = field(compare=False)
     key: str | None = field(default=None, compare=False)  # dedupe key, if any
 
@@ -45,7 +45,7 @@ class EventQueue:
         self._put(PRIORITY_USER, "user", text, None)
 
     def put_system(self, kind: str, text: str, key: str | None = None) -> None:
-        """Queue a system event (worker finished, CI result, heartbeat)."""
+        """Queue a system event (engineer finished, CI result, heartbeat)."""
         self._put(PRIORITY_SYSTEM, kind, text, key)
 
     def requeue(self, event: Event) -> None:

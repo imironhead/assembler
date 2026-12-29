@@ -2,15 +2,16 @@
 
 Everything the lead reacts to goes through one queue:
   - messages from Ironhead (always first)
-  - worker finished / failed            (watchers.watch_workers)
+  - engineer finished / failed          (watchers.watch_engineers)
   - CI results on the lead's PRs         (watchers.watch_ci)
   - periodic check-ups while working     (watchers.heartbeat)
 
 Commands:
   /work    start working
-  /pause   stop taking new work; the running lead turn and workers finish
-  /stop    stop now: abort the lead turn and kill all workers
+  /pause   stop taking new work; the running lead turn and engineers finish
+  /stop    stop now: abort the lead turn and kill all engineers
   /status  show state
+  /cost    today's usage of the lead and the engineers
   /new     start a fresh lead session (lead recovers from the state files)
 """
 
@@ -23,10 +24,11 @@ from telegram import Update
 from telegram.constants import ChatAction
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
+import engineers
 import lead
 import state as st
+import usage
 import watchers
-import workers
 from config import ALLOWED_USER_ID, REPO_DIR, SILENT_PREFIX, TG_CHUNK, TOKEN
 from events import Event, queue
 
@@ -109,7 +111,7 @@ async def handle_event(app: Application, event: Event) -> None:
     is_user = event.kind == "user"
     typing = asyncio.create_task(keep_typing(app)) if is_user else None
     try:
-        reply = await lead.run(build_prompt(event))
+        reply = await lead.run(build_prompt(event), kind=event.kind)
     except Exception as exc:  # never let one bad turn kill the dispatcher
         log.exception("Lead turn failed")
         reply = f"⚠️ bridge 呼叫 lead 時出錯：{exc}"
@@ -149,14 +151,14 @@ async def cmd_work(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cmd_pause(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Stop taking new work; running lead turn and workers are allowed to finish."""
+    """Stop taking new work; running lead turn and engineers are allowed to finish."""
     set_active(False)
     busy = []
     if lead.is_running():
         busy.append("lead 這輪")
-    n = len(workers.running())
+    n = len(engineers.running())
     if n:
-        busy.append(f"{n} 個 worker")
+        busy.append(f"{n} 個 engineer")
     if busy:
         await update.message.reply_text(
             f"收到。{'、'.join(busy)}做完就停；期間的事件會留到下次 /work。"
@@ -167,30 +169,31 @@ async def cmd_pause(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cmd_stop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Stop immediately: abort the lead turn and kill every worker."""
+    """Stop immediately: abort the lead turn and kill every engineer."""
     set_active(False)
     killed_lead = lead.kill()
-    killed_workers = workers.kill_all()
+    killed_engineers = engineers.kill_all()
     await watchers.caffeinate.sync()
     parts = []
     if killed_lead:
         parts.append("lead 這輪")
-    if killed_workers:
-        parts.append(f"worker {', '.join(killed_workers)}")
+    if killed_engineers:
+        parts.append(f"engineer {', '.join(killed_engineers)}")
     msg = f"已立即停止：{'、'.join(parts)}已中止。" if parts else "已收工（沒有進行中的工作）。"
     await update.message.reply_text(msg)
 
 
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Report work hours, lead session, queue and workers."""
+    """Report work hours, lead session, queue and engineers."""
     cost = st.state.get("last_cost_usd")
-    running = workers.running()
+    running = engineers.running()
     lines = [
         f"狀態：{'開工中' if st.state['active'] else '收工'}",
         f"lead：{'處理中' if lead.is_running() else '閒置'}",
         f"佇列：{queue.size()} 件",
-        f"worker：{', '.join(s['id'] for s in running) if running else '無'}",
-        f"session：{st.state.get('session_id') or '（無）'}",
+        f"engineer：{', '.join(s['id'] for s in running) if running else '無'}",
+        f"session：第 {st.state.get('session_turns') or 0} 輪"
+        f"{'（下一輪換新）' if st.state.get('rotate_pending') else ''}",
         f"上一輪花費：{f'${cost:.4f}' if isinstance(cost, (int, float)) else '—'}",
     ]
     await update.message.reply_text("\n".join(lines))
@@ -201,9 +204,13 @@ async def cmd_new(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if lead.is_running():
         await update.message.reply_text("lead 還在處理，等這輪結束再開新 session。")
         return
-    st.state["session_id"] = None
-    st.save()
+    lead.reset_session()
     await update.message.reply_text("下一輪會開新的 session，lead 會從狀態檔恢復。")
+
+
+async def cmd_cost(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Show today's usage of the lead (per event type) and of the engineers."""
+    await update.message.reply_text(usage.summary())
 
 
 # ------------------------------------------------------------------ lifecycle ----
@@ -216,7 +223,7 @@ async def on_startup(app: Application) -> None:
         active_flag.set()
     for coro in (
         dispatcher(app),
-        watchers.watch_workers(),
+        watchers.watch_engineers(),
         watchers.watch_ci(),
         watchers.heartbeat(),
         watchers.caffeinate.loop(),
@@ -250,6 +257,7 @@ def main() -> None:
     app.add_handler(CommandHandler("stop", cmd_stop, filters=me))
     app.add_handler(CommandHandler("status", cmd_status, filters=me))
     app.add_handler(CommandHandler("new", cmd_new, filters=me))
+    app.add_handler(CommandHandler("cost", cmd_cost, filters=me))
     app.add_handler(MessageHandler(me & filters.TEXT & ~filters.COMMAND, on_message))
     app.run_polling()
 

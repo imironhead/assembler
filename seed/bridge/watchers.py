@@ -9,41 +9,44 @@ import time
 
 import lead
 import state as st
-import workers
-from config import CI_POLL_SEC, GH_BIN, HEARTBEAT_MIN, REPO_DIR, WORKER_POLL_SEC
+import engineers
+from config import CI_POLL_SEC, GH_BIN, HEARTBEAT_MIN, REPO_DIR, ENGINEER_POLL_SEC
 from events import queue
 
 log = logging.getLogger("bridge.watchers")
 
+# Number of the lead's open PRs seen by the last CI poll (None = unknown).
+open_pr_count: int | None = None
+
 CI_FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 
 
-# ------------------------------------------------------------------ workers ----
+# ------------------------------------------------------------------ engineers ----
 
-def check_workers_once() -> int:
-    """Queue an event for every newly finished worker. Returns how many were queued."""
-    workers.reap_dead()
+def check_engineers_once() -> int:
+    """Queue an event for every newly finished engineer. Returns how many were queued."""
+    engineers.reap_dead()
     queued = 0
-    for status in workers.read_all():
-        if status.get("state") not in workers.FINISHED_STATES:
+    for status in engineers.read_all():
+        if status.get("state") not in engineers.FINISHED_STATES:
             continue
-        key = workers.event_key(status)
+        key = engineers.event_key(status)
         if st.was_notified(key):
             continue
-        queue.put_system("worker", workers.describe(status), key)
+        queue.put_system("engineer", engineers.describe(status), key)
         st.mark_notified(key)
         queued += 1
     return queued
 
 
-async def watch_workers() -> None:
-    """Poll worker status files forever."""
+async def watch_engineers() -> None:
+    """Poll engineer status files forever."""
     while True:
         try:
-            check_workers_once()
+            check_engineers_once()
         except Exception:  # keep the loop alive whatever happens
-            log.exception("Worker watcher failed")
-        await asyncio.sleep(WORKER_POLL_SEC)
+            log.exception("Engineer watcher failed")
+        await asyncio.sleep(ENGINEER_POLL_SEC)
 
 
 # ----------------------------------------------------------------------- CI ----
@@ -84,9 +87,11 @@ async def fetch_open_prs() -> list[dict] | None:
 
 async def check_ci_once() -> int:
     """Queue an event for every PR whose checks just finished. Returns how many were queued."""
+    global open_pr_count
     prs = await fetch_open_prs()
     if prs is None:
         return 0
+    open_pr_count = len(prs)
     queued = 0
     for pr in prs:
         result = rollup_result(pr.get("statusCheckRollup") or [])
@@ -121,7 +126,12 @@ async def watch_ci() -> None:
 
 # ---------------------------------------------------------------- heartbeat ----
 
-HEARTBEAT_TEXT = "定時巡檢：檢查 worker、PR 和 ready 的工作票，有空出的名額就派工。沒事的話用 [靜默] 回覆。"
+HEARTBEAT_TEXT = "定時巡檢：檢查 engineer、PR 和 ready 的工作票，有空出的名額就派工。沒事的話用 [靜默] 回覆。"
+
+
+def has_work_in_flight() -> bool:
+    """True if an engineer is running or the lead has open PRs; otherwise a check-up is pointless."""
+    return bool(engineers.running()) or (open_pr_count or 0) > 0
 
 
 async def heartbeat() -> None:
@@ -137,6 +147,9 @@ async def heartbeat() -> None:
         if time.monotonic() - last < HEARTBEAT_MIN * 60:
             continue
         last = time.monotonic()
+        if not has_work_in_flight():
+            log.info("Heartbeat skipped: nothing in flight")
+            continue
         if not queue.has_pending("heartbeat"):
             queue.put_system("heartbeat", HEARTBEAT_TEXT)
 
@@ -151,8 +164,8 @@ class Caffeinate:
         self._proc: asyncio.subprocess.Process | None = None
 
     def wanted(self) -> bool:
-        """Mac should stay awake while working, or while a lead turn or worker still runs."""
-        return st.state["active"] or lead.is_running() or bool(workers.running())
+        """Mac should stay awake while working, or while a lead turn or engineer still runs."""
+        return st.state["active"] or lead.is_running() or bool(engineers.running())
 
     async def sync(self) -> None:
         """Start or stop caffeinate so that it matches wanted()."""

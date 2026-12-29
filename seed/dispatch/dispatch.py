@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Dispatches worker agents. The lead reaches this only through run-worker.sh.
+"""Dispatches engineer agents. The lead reaches this only through run-engineer.sh.
 
-Usage (via run-worker.sh):
-  run-worker.sh <issue>              start a worker for a GitHub issue
-  run-worker.sh <issue> --continue   send the worker back with feedback from
-                                     .runtime/feedback/issue-<issue>.md
+Usage (via run-engineer.sh):
+  run-engineer.sh <issue>              start an engineer for a GitHub issue
+  run-engineer.sh <issue> --continue   send the engineer back with feedback from
+                                       .runtime/feedback/issue-<issue>.md
+  add --strong to either form          use the strong model from the first round
+
+Model choice: ENGINEER_MODEL (default sonnet) normally; ENGINEER_STRONG_MODEL
+(default opus) with --strong, or automatically from round ESCALATE_ROUND
+(default 3, i.e. the second time a ticket is sent back).
 
 What this script enforces, so the lead cannot change it:
   - only open issues written by the trusted author are accepted
-  - each worker gets its own branch and worktree under .worktrees/
-  - the worker runs with a minimal environment: no GH_TOKEN, no Telegram token
-  - worker permissions come from seed/dispatch/worker-settings.json
-  - at most MAX_WORKERS run at once, and none while the bridge is paused
-  - the result is written to .runtime/workers/issue-<n>/ by this script,
-    not by the worker, so a crash or timeout is still reported
+  - each engineer gets its own branch and worktree under .worktrees/
+  - the engineer runs with a minimal environment: no GH_TOKEN, no Telegram token
+  - engineer permissions come from seed/dispatch/engineer-settings.json
+  - at most MAX_ENGINEERS run at once, and none while the bridge is paused
+  - the result is written to .runtime/engineers/issue-<n>/ by this script,
+    not by the engineer, so a crash or timeout is still reported
 
 Standard library only; runs on the macOS system Python (3.9+).
 """
@@ -35,23 +40,26 @@ DISPATCH_DIR = Path(__file__).resolve().parent
 SEED_DIR = DISPATCH_DIR.parent
 REPO = SEED_DIR.parent
 
-WORKERS_DIR = REPO / ".runtime" / "workers"
+ENGINEERS_DIR = REPO / ".runtime" / "engineers"
 FEEDBACK_DIR = REPO / ".runtime" / "feedback"
 BRIDGE_STATE = REPO / ".runtime" / "bridge" / "state.json"
 WORKTREE_BASE = REPO / ".worktrees"
 
-WORKER_SETTINGS = DISPATCH_DIR / "worker-settings.json"
-PROMPT_TEMPLATE = DISPATCH_DIR / "worker-prompt.txt"
+ENGINEER_SETTINGS = DISPATCH_DIR / "engineer-settings.json"
+PROMPT_TEMPLATE = DISPATCH_DIR / "engineer-prompt.txt"
 PROTECTED_PATHS = DISPATCH_DIR / "protected-paths.txt"
-WORKER_ROLE = SEED_DIR / "roles" / "worker.md"
+ENGINEER_ROLE = SEED_DIR / "roles" / "engineer.md"
 
 CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")
 GH_BIN = os.environ.get("GH_BIN", "gh")
-MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "2"))
-WORKER_TIMEOUT_SEC = int(os.environ.get("WORKER_TIMEOUT_SEC", "3600"))
+MAX_ENGINEERS = int(os.environ.get("MAX_ENGINEERS", "2"))
+ENGINEER_TIMEOUT_SEC = int(os.environ.get("ENGINEER_TIMEOUT_SEC", "3600"))
 TRUSTED_AUTHOR = os.environ.get("SEED_TRUSTED_AUTHOR", "imironhead")
+ENGINEER_MODEL = os.environ.get("ENGINEER_MODEL", "sonnet")
+ENGINEER_STRONG_MODEL = os.environ.get("ENGINEER_STRONG_MODEL", "opus")
+ESCALATE_ROUND = int(os.environ.get("ESCALATE_ROUND", "3"))
 
-# Only these variables reach the worker. Tokens are deliberately absent.
+# Only these variables reach the engineer. Tokens are deliberately absent.
 ENV_PASSTHROUGH = ("HOME", "USER", "LOGNAME", "PATH", "SHELL", "TMPDIR",
                    "LANG", "LC_ALL", "LC_CTYPE", "TERM", "ANTHROPIC_API_KEY")
 
@@ -69,27 +77,27 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def worker_id(issue: str) -> str:
-    """Worker id used for directories and status files."""
+def engineer_id(issue: str) -> str:
+    """Engineer id used for directories and status files."""
     return f"issue-{issue}"
 
 
-def worker_dir(wid: str) -> Path:
-    """Directory holding a worker's status, prompt, report and log."""
-    return WORKERS_DIR / wid
+def engineer_dir(wid: str) -> Path:
+    """Directory holding an engineer's status, prompt, report and log."""
+    return ENGINEERS_DIR / wid
 
 
 def read_status(wid: str) -> dict | None:
-    """Load a worker's status file, or None if it does not exist."""
-    path = worker_dir(wid) / "status.json"
+    """Load an engineer's status file, or None if it does not exist."""
+    path = engineer_dir(wid) / "status.json"
     if not path.exists():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
 
 
 def write_status(status: dict) -> None:
-    """Write a worker's status file atomically."""
-    d = worker_dir(status["id"])
+    """Write an engineer's status file atomically."""
+    d = engineer_dir(status["id"])
     d.mkdir(parents=True, exist_ok=True)
     tmp = d / "status.tmp"
     tmp.write_text(json.dumps(status, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -137,11 +145,11 @@ def check_bridge_active() -> None:
         raise DispatchError("目前是收工狀態，不能派工。")
 
 
-def running_workers() -> list[str]:
-    """Ids of workers that are running right now."""
+def running_engineers() -> list[str]:
+    """Ids of engineers that are running right now."""
     ids = []
-    if WORKERS_DIR.exists():
-        for path in WORKERS_DIR.glob("*/status.json"):
+    if ENGINEERS_DIR.exists():
+        for path in ENGINEERS_DIR.glob("*/status.json"):
             try:
                 s = json.loads(path.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
@@ -152,12 +160,12 @@ def running_workers() -> list[str]:
 
 
 def check_capacity(wid: str) -> None:
-    """Refuse if this worker is already running or all slots are taken."""
-    busy = running_workers()
+    """Refuse if this engineer is already running or all slots are taken."""
+    busy = running_engineers()
     if wid in busy:
         raise DispatchError(f"{wid} 已經在執行中。")
-    if len(busy) >= MAX_WORKERS:
-        raise DispatchError(f"同時最多 {MAX_WORKERS} 個 worker，目前執行中：{', '.join(busy)}。")
+    if len(busy) >= MAX_ENGINEERS:
+        raise DispatchError(f"同時最多 {MAX_ENGINEERS} 個 engineer，目前執行中：{', '.join(busy)}。")
 
 
 # -------------------------------------------------------------------- issue ----
@@ -175,7 +183,7 @@ def fetch_issue(issue: str) -> dict:
 
 
 def render_brief(issue: str, data: dict) -> str:
-    """Issue title, body and the trusted author's comments, as the worker's brief."""
+    """Issue title, body and the trusted author's comments, as the engineer's brief."""
     parts = [f"# Issue #{issue}：{data['title']}", "", data.get("body") or "（沒有內文）"]
     comments = [c for c in data.get("comments") or []
                 if (c.get("author") or {}).get("login") == TRUSTED_AUTHOR]
@@ -199,22 +207,22 @@ def default_branch_ref() -> str:
     raise DispatchError("找不到預設分支。")
 
 
-def exclude_worker_dir() -> None:
-    """Make git ignore .worker/ in every worktree (via the shared info/exclude file)."""
+def exclude_engineer_dir() -> None:
+    """Make git ignore .engineer/ in every worktree (via the shared info/exclude file)."""
     common = Path(run(["git", "rev-parse", "--git-common-dir"]))
     if not common.is_absolute():
         common = REPO / common
     exclude = common / "info" / "exclude"
     exclude.parent.mkdir(parents=True, exist_ok=True)
     existing = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
-    if ".worker/" not in existing.splitlines():
+    if ".engineer/" not in existing.splitlines():
         with exclude.open("a", encoding="utf-8") as f:
-            f.write(("\n" if existing and not existing.endswith("\n") else "") + ".worker/\n")
+            f.write(("\n" if existing and not existing.endswith("\n") else "") + ".engineer/\n")
 
 
 def create_worktree(issue: str, title: str) -> tuple[Path, str, str]:
     """Create a fresh branch and worktree for an issue. Returns (path, branch, base ref)."""
-    wt = WORKTREE_BASE / worker_id(issue)
+    wt = WORKTREE_BASE / engineer_id(issue)
     if wt.exists():
         raise DispatchError(f"{wt.relative_to(REPO)} 已存在；要退回修改請用 --continue。")
     run(["git", "fetch", "origin"], check=False)  # best effort; offline still works
@@ -226,9 +234,9 @@ def create_worktree(issue: str, title: str) -> tuple[Path, str, str]:
     return wt, branch, base
 
 
-def reset_worker_outputs(wt: Path) -> Path:
-    """Prepare an empty .worker/ directory in the worktree and return it."""
-    out = wt / ".worker"
+def reset_engineer_outputs(wt: Path) -> Path:
+    """Prepare an empty .engineer/ directory in the worktree and return it."""
+    out = wt / ".engineer"
     out.mkdir(exist_ok=True)
     for name in ("status", "report.md"):
         (out / name).unlink(missing_ok=True)
@@ -237,15 +245,22 @@ def reset_worker_outputs(wt: Path) -> Path:
 
 # ------------------------------------------------------------------ dispatch ----
 
-def dispatch(issue: str, cont: bool) -> None:
+def choose_model(round_no: int, strong: bool) -> str:
+    """Pick the engineer's model: strong when asked for, or once a ticket keeps coming back."""
+    if strong or round_no >= ESCALATE_ROUND:
+        return ENGINEER_STRONG_MODEL
+    return ENGINEER_MODEL
+
+
+def dispatch(issue: str, cont: bool, strong: bool = False) -> None:
     """Validate, prepare the worktree and prompt, then start the supervisor in the background."""
     if not re.fullmatch(r"\d{1,6}", issue):
         raise DispatchError("issue 編號格式不對，只接受數字。")
-    wid = worker_id(issue)
+    wid = engineer_id(issue)
     check_bridge_active()
     check_capacity(wid)
     data = fetch_issue(issue)
-    exclude_worker_dir()
+    exclude_engineer_dir()
 
     previous = read_status(wid)
     if cont:
@@ -266,23 +281,24 @@ def dispatch(issue: str, cont: bool) -> None:
         wt, branch, base = create_worktree(issue, data["title"])
         round_no = 1
         session_id = None
+    model = choose_model(round_no, strong)
 
-    out = reset_worker_outputs(wt)
+    out = reset_engineer_outputs(wt)
     (out / "brief.md").write_text(render_brief(issue, data), encoding="utf-8")
     prompt = PROMPT_TEMPLATE.read_text(encoding="utf-8").format(
         issue=issue, branch=branch, base=base, round=round_no,
         feedback=feedback.strip() or "（無，這是第一輪）",
     )
-    d = worker_dir(wid)
+    d = engineer_dir(wid)
     d.mkdir(parents=True, exist_ok=True)
     (d / "prompt.md").write_text(prompt, encoding="utf-8")
 
     status = {
-        "id": wid, "issue": int(issue), "state": "running", "round": round_no,
+        "id": wid, "issue": int(issue), "state": "running", "round": round_no, "model": model,
         "branch": branch, "base": base, "worktree": str(wt),
         "session_id": session_id, "started_at": now(), "finished_at": None,
     }
-    log = (d / "worker.log").open("a", encoding="utf-8")
+    log = (d / "engineer.log").open("a", encoding="utf-8")
     proc = subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve()), "--supervise", wid],
         cwd=REPO, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -290,19 +306,19 @@ def dispatch(issue: str, cont: bool) -> None:
     )
     status.update(pid=proc.pid, pgid=proc.pid)
     write_status(status)
-    print(f"已派工：{wid}（第 {round_no} 輪）\nbranch：{branch}\nworktree：{wt.relative_to(REPO)}\n"
-          f"完成後 bridge 會用系統事件通知你，報告在 .runtime/workers/{wid}/report.md")
+    print(f"已派工：{wid}（第 {round_no} 輪，模型 {model}）\nbranch：{branch}\nworktree：{wt.relative_to(REPO)}\n"
+          f"完成後 bridge 會用系統事件通知你，報告在 .runtime/engineers/{wid}/report.md")
 
 
 # ---------------------------------------------------------------- supervise ----
 
-def worker_env() -> dict:
-    """Minimal environment for the worker: no tokens, no Claude Code nesting markers."""
+def engineer_env() -> dict:
+    """Minimal environment for the engineer: no tokens, no Claude Code nesting markers."""
     return {k: os.environ[k] for k in ENV_PASSTHROUGH if k in os.environ}
 
 
 def protected_globs() -> list[str]:
-    """Path patterns a worker must not change, from protected-paths.txt."""
+    """Path patterns an engineer must not change, from protected-paths.txt."""
     if not PROTECTED_PATHS.exists():
         return []
     lines = PROTECTED_PATHS.read_text(encoding="utf-8").splitlines()
@@ -310,7 +326,7 @@ def protected_globs() -> list[str]:
 
 
 def collect_git_facts(wt: Path, base: str) -> dict:
-    """Mechanical facts about the worker's branch, so nobody has to read the diff."""
+    """Mechanical facts about the engineer's branch, so nobody has to read the diff."""
     commits = run(["git", "rev-list", "--count", f"{base}..HEAD"], cwd=wt, check=False)
     changed = run(["git", "diff", "--name-only", f"{base}...HEAD"], cwd=wt, check=False)
     dirty = run(["git", "status", "--porcelain"], cwd=wt, check=False)
@@ -325,8 +341,8 @@ def collect_git_facts(wt: Path, base: str) -> dict:
     }
 
 
-def read_worker_verdict(out: Path) -> tuple[str | None, str]:
-    """Read .worker/status: first line is done/blocked/failed, the rest is the summary."""
+def read_engineer_verdict(out: Path) -> tuple[str | None, str]:
+    """Read .engineer/status: first line is done/blocked/failed, the rest is the summary."""
     path = out / "status"
     if not path.exists():
         return None, ""
@@ -340,7 +356,7 @@ def read_worker_verdict(out: Path) -> tuple[str | None, str]:
 
 
 def wait_for_own_status(wid: str, timeout: float = 15.0) -> dict:
-    """Wait until dispatch() has recorded this process as the worker's supervisor."""
+    """Wait until dispatch() has recorded this process as the engineer's supervisor."""
     import time
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -352,22 +368,23 @@ def wait_for_own_status(wid: str, timeout: float = 15.0) -> dict:
 
 
 def supervise(wid: str) -> None:
-    """Run the worker to completion (or timeout) and write its final status and report."""
+    """Run the engineer to completion (or timeout) and write its final status and report."""
     status = wait_for_own_status(wid)
-    wt, d = Path(status["worktree"]), worker_dir(wid)
-    out = wt / ".worker"
+    wt, d = Path(status["worktree"]), engineer_dir(wid)
+    out = wt / ".engineer"
     args = [
         CLAUDE_BIN, "-p",
         "--output-format", "json",
         "--permission-mode", "acceptEdits",
-        "--settings", str(WORKER_SETTINGS),
-        "--append-system-prompt", WORKER_ROLE.read_text(encoding="utf-8"),
+        "--model", status.get("model") or ENGINEER_MODEL,
+        "--settings", str(ENGINEER_SETTINGS),
+        "--append-system-prompt", ENGINEER_ROLE.read_text(encoding="utf-8"),
     ]
     if status.get("session_id"):
         args += ["--resume", status["session_id"]]
 
     child = subprocess.Popen(
-        args, cwd=wt, env=worker_env(), text=True,
+        args, cwd=wt, env=engineer_env(), text=True,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         start_new_session=True,
     )
@@ -375,7 +392,7 @@ def supervise(wid: str) -> None:
     write_status(status)
 
     def on_term(signum, frame):
-        """On /stop: kill the worker's process group, record it, and exit."""
+        """On /stop: kill the engineer's process group, record it, and exit."""
         try:
             os.killpg(child.pid, signal.SIGTERM)
         except ProcessLookupError:
@@ -389,7 +406,7 @@ def supervise(wid: str) -> None:
     prompt = (d / "prompt.md").read_text(encoding="utf-8")
     timed_out = False
     try:
-        stdout, stderr = child.communicate(prompt, timeout=WORKER_TIMEOUT_SEC)
+        stdout, stderr = child.communicate(prompt, timeout=ENGINEER_TIMEOUT_SEC)
     except subprocess.TimeoutExpired:
         timed_out = True
         os.killpg(child.pid, signal.SIGKILL)
@@ -403,14 +420,14 @@ def supervise(wid: str) -> None:
     if stderr:
         print(stderr[-4000:], file=sys.stderr)
 
-    verdict, summary = read_worker_verdict(out)
+    verdict, summary = read_engineer_verdict(out)
     if timed_out:
-        state, summary = "timeout", f"超過 {WORKER_TIMEOUT_SEC} 秒被中止。{summary}".strip()
+        state, summary = "timeout", f"超過 {ENGINEER_TIMEOUT_SEC} 秒被中止。{summary}".strip()
     elif verdict:
         state = verdict
     else:
         state = "failed"
-        summary = summary or "worker 沒有留下 .worker/status。" + \
+        summary = summary or "engineer 沒有留下 .engineer/status。" + \
             (f" 最後輸出：{(result.get('result') or '')[-300:]}" if result else "")
 
     report_src = out / "report.md"
@@ -419,7 +436,7 @@ def supervise(wid: str) -> None:
         shutil.copyfile(report_src, report_dst)
     else:
         report_dst.write_text(
-            f"# {wid}：worker 沒有留下報告\n\n最後輸出：\n\n{result.get('result') or '（無）'}\n",
+            f"# {wid}：engineer 沒有留下報告\n\n最後輸出：\n\n{result.get('result') or '（無）'}\n",
             encoding="utf-8",
         )
 
@@ -441,11 +458,13 @@ def main(argv: list[str]) -> int:
     if len(argv) >= 2 and argv[0] == "--supervise":
         supervise(argv[1])
         return 0
-    if not argv or len(argv) > 2 or (len(argv) == 2 and argv[1] != "--continue"):
-        print("用法：run-worker.sh <issue 編號> [--continue]", file=sys.stderr)
+    flags = [a for a in argv if a.startswith("--")]
+    positional = [a for a in argv if not a.startswith("--")]
+    if len(positional) != 1 or any(f not in ("--continue", "--strong") for f in flags):
+        print("用法：run-engineer.sh <issue 編號> [--continue] [--strong]", file=sys.stderr)
         return 2
     try:
-        dispatch(argv[0], cont=len(argv) == 2)
+        dispatch(positional[0], cont="--continue" in flags, strong="--strong" in flags)
     except DispatchError as e:
         print(f"派工失敗：{e}", file=sys.stderr)
         return 1

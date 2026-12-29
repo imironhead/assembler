@@ -53,13 +53,16 @@ private struct VideoInfo {
 /// 2. Pre-extract every timeline item to an MPEG-TS segment file:
 ///    - Clip: `ffmpeg -ss <in> -i clip.mp4 -t <dur> -c copy [-an] -f mpegts clip_N.ts`
 ///    - ImageCard: encode static image with `libx264/libx265 -an -f mpegts imagecard_N.ts`
-/// 3. Concatenate all `.ts` segments with the concat demuxer:
-///    - Clips only: `-c copy` (fast, lossless)
-///    - Mixed (clips + image cards): re-encode with the same codec so that all
-///      frames share identical encoder parameters.  `-c copy` fails here because
-///      the hardware encoder (iPhone) and the software encoder (libx264/libx265)
-///      produce incompatible parameter sets (SPS/PPS/VPS), and the MP4 container
-///      stores only the first segment's parameters.
+/// 3. Concatenate all `.ts` segments:
+///    - Clips only: concat demuxer with `-c copy` (fast, lossless).
+///    - Mixed (clips + image cards): concat *video filter* with re-encoding.
+///      The concat demuxer cannot be used here because it initialises its
+///      decoder from the first segment's VPS/SPS/PPS and does not propagate
+///      parameter-set changes from later segments.  The hardware encoder
+///      (iPhone) and the software encoder (libx264/libx265) produce
+///      incompatible parameter sets, so the decoder outputs black frames for
+///      image-card segments.  The concat filter avoids this by independently
+///      decoding each input before concatenating the frames.
 ///
 /// Using MPEG-TS as the intermediate format eliminates two problems:
 /// • Stutter at clip joins: inpoint/outpoint in the concat demuxer causes GOP
@@ -201,31 +204,52 @@ final class FFmpegExporter: @unchecked Sendable {
 
         if isCancelled { throw ExportError.cancelled }
 
-        // --- Pass 2: build concat list and concatenate ---
+        // --- Pass 2: concatenate segments ---
         await MainActor.run {
             self.progress = Double(items.count) / total
             self.statusMessage = "Concatenating…"
         }
 
-        // All entries are MPEG-TS files — no inpoint/outpoint directives needed.
-        var listLines: [String] = []
+        // Build ordered list of segment URLs.
+        var orderedSegments: [URL] = []
         for index in 0 ..< items.count {
             if let segURL = segmentURLs[index] {
-                listLines.append("file '\(segURL.path)'")
+                orderedSegments.append(segURL)
             }
         }
-        let listContent = listLines.joined(separator: "\n")
 
-        let listURL = tmpDir.appendingPathComponent("concat.txt")
-        try listContent.write(to: listURL, atomically: true, encoding: .utf8)
+        if hasImageCards {
+            // Mixed content: use the concat VIDEO FILTER, which independently
+            // decodes each input and concatenates decoded frames.  The concat
+            // demuxer fails here because it initialises the decoder from the
+            // first segment's VPS/SPS/PPS and does not propagate parameter-set
+            // changes from later segments; the hardware encoder (iPhone) and
+            // software encoder (libx264/libx265) produce incompatible parameter
+            // sets, so the decoder outputs black frames for any segment whose
+            // parameters differ from the first.
+            try await runConcatFilter(
+                ffmpegPath: ffmpegPath,
+                segmentURLs: orderedSegments,
+                outputURL: outputURL,
+                videoInfo: videoInfo
+            )
+        } else {
+            // Clips only: the concat demuxer with stream copy is fast and
+            // lossless since all segments share the same encoder parameters.
+            var listLines: [String] = []
+            for segURL in orderedSegments {
+                listLines.append("file '\(segURL.path)'")
+            }
+            let listContent = listLines.joined(separator: "\n")
+            let listURL = tmpDir.appendingPathComponent("concat.txt")
+            try listContent.write(to: listURL, atomically: true, encoding: .utf8)
 
-        try await runConcat(
-            ffmpegPath: ffmpegPath,
-            listURL: listURL,
-            outputURL: outputURL,
-            stripAudio: hasImageCards,
-            videoInfo: hasImageCards ? videoInfo : nil
-        )
+            try await runConcatDemuxer(
+                ffmpegPath: ffmpegPath,
+                listURL: listURL,
+                outputURL: outputURL
+            )
+        }
 
         await MainActor.run {
             self.progress = 1.0
@@ -412,40 +436,61 @@ final class FFmpegExporter: @unchecked Sendable {
         return tmpPath.path
     }
 
-    private func runConcat(
+    /// Concatenate clips-only segments using the concat demuxer with stream copy (fast, lossless).
+    private func runConcatDemuxer(
         ffmpegPath: String,
         listURL: URL,
-        outputURL: URL,
-        stripAudio: Bool,
-        videoInfo: VideoInfo?
+        outputURL: URL
     ) async throws {
-        var args = [
+        let args = [
             "-y",
             "-f",    "concat",
             "-safe", "0",
             "-i",    listURL.path,
+            "-c",    "copy",
+            outputURL.path
         ]
 
-        if stripAudio, let info = videoInfo {
-            // When image cards are present we must re-encode instead of stream
-            // copy.  Even though codec names match (both HEVC or both H.264),
-            // the VPS/SPS/PPS produced by libx265 differ from the iPhone
-            // hardware encoder.  The MP4 container stores only the first
-            // segment's parameter sets; a player that initialises its decoder
-            // from those parameters cannot decode image-card frames whose
-            // parameters are different, resulting in black frames.
-            //
-            // Re-encoding the concat output with a single encoder guarantees
-            // uniform parameters throughout the file.
-            let encoder = info.codecName == "hevc" ? "libx265" : "libx264"
-            let crf     = info.codecName == "hevc" ? "23" : "18"
-            args += ["-c:v", encoder, "-preset", "fast", "-crf", crf, "-pix_fmt", "yuv420p"]
-        } else {
-            args += ["-c", "copy"]
+        let (exitCode, stderr) = try await runProcess(path: ffmpegPath, arguments: args)
+        guard exitCode == 0 else {
+            throw ExportError.concatFailed(stderr: stderr)
+        }
+    }
+
+    /// Concatenate mixed segments (clips + image cards) using the concat video filter.
+    ///
+    /// The concat *demuxer* initialises its decoder from the first segment's
+    /// VPS/SPS/PPS and does not re-initialise when later segments carry different
+    /// parameter sets (hardware-encoded clips vs. software-encoded image cards).
+    /// This causes the decoder to output black frames for every segment whose
+    /// parameters differ from the first.
+    ///
+    /// The concat *filter* avoids this entirely: each `-i` is independently
+    /// demuxed and decoded, then the decoded frames are concatenated and encoded
+    /// once with a single set of parameters.
+    private func runConcatFilter(
+        ffmpegPath: String,
+        segmentURLs: [URL],
+        outputURL: URL,
+        videoInfo: VideoInfo
+    ) async throws {
+        var args = ["-y"]
+
+        // Add each segment as a separate input.
+        for url in segmentURLs {
+            args += ["-i", url.path]
         }
 
-        if stripAudio { args.append("-an") }
-        args.append(outputURL.path)
+        // Build the filter_complex string:
+        //   [0:v][1:v]...[N:v]concat=n=N+1:v=1:a=0[out]
+        let inputs = (0 ..< segmentURLs.count).map { "[\($0):v]" }.joined()
+        let filterComplex = "\(inputs)concat=n=\(segmentURLs.count):v=1:a=0[out]"
+        args += ["-filter_complex", filterComplex, "-map", "[out]"]
+
+        let encoder = videoInfo.codecName == "hevc" ? "libx265" : "libx264"
+        let crf     = videoInfo.codecName == "hevc" ? "23" : "18"
+        args += ["-c:v", encoder, "-preset", "fast", "-crf", crf, "-pix_fmt", "yuv420p"]
+        args += ["-an", outputURL.path]
 
         let (exitCode, stderr) = try await runProcess(path: ffmpegPath, arguments: args)
         guard exitCode == 0 else {

@@ -332,12 +332,15 @@ final class FFmpegExporter: @unchecked Sendable {
 
         // -ss before -i: fast seek (stream copy). The cut aligns to the nearest
         // keyframe; this is acceptable for lossless mode.
+        // -avoid_negative_ts make_zero: reset timestamps to start from 0 so that
+        // the concat demuxer produces a correct total duration.
         var args = [
             "-y",
             "-ss", String(format: "%.6f", inSec),
             "-to", String(format: "%.6f", outSec),
             "-i",  clip.source.url.path,
-            "-c:v", "copy"
+            "-c:v", "copy",
+            "-avoid_negative_ts", "make_zero"
         ]
         if stripAudio {
             args.append("-an")

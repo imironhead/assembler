@@ -33,6 +33,8 @@
 - **[D-021]** title card（ImageCard）與相鄰影片之間需有淡出淡入過渡效果，fade-in 與 fade-out 時長 per-card 設定，預設各 0.5 秒。未來可考慮批次修改所有 image card 的時長。（Ironhead，2026-12-28）
 - **[D-022]** UX 重構排在 M2 第一張票，先做好 layout 再疊 image card 功能。（lead 自行決定，2026-12-28）
 
+- **[D-023]** ImageCard 的 fade-in/fade-out 採用 cross-fade（與相鄰影片重疊），遵循標準剪輯軟體邏輯：transition 時間從相鄰 clip 借用（clip 被截短），而非額外加長。輸出時只有 transition 區段需 re-encode，其餘維持 lossless。（Ironhead，2026-12-29）
+
 ## 待決定
 
 （無）

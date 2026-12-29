@@ -1,0 +1,2 @@
+This file marks the location where the FFmpeg binary should be placed.
+Run tools/setup_ffmpeg.sh to download the binary.

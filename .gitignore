@@ -15,6 +15,9 @@ __pycache__/
 # macOS
 .DS_Store
 
+# FFmpeg binary (downloaded locally via tools/setup_ffmpeg.sh, not committed)
+Assembler/Resources/ffmpeg
+
 # Swift / Xcode
 *.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/

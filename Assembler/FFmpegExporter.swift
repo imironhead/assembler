@@ -51,10 +51,15 @@ private struct VideoInfo {
 /// Export steps:
 /// 1. Detect output resolution and frame rate from the first Clip using AVFoundation.
 /// 2. Pre-extract every timeline item to an MPEG-TS segment file:
-///    - Clip: `ffmpeg -ss <in> -i clip.mp4 -t <dur> -c copy -f mpegts clip_N.ts`
-///    - ImageCard: encode static image with `libx264 -an -f mpegts imagecard_N.ts`
-/// 3. Concatenate all `.ts` segments with the concat demuxer; `-an` is added when
-///    image cards are present (stream layout is then video-only throughout).
+///    - Clip: `ffmpeg -ss <in> -i clip.mp4 -t <dur> -c copy [-an] -f mpegts clip_N.ts`
+///    - ImageCard: encode static image with `libx264/libx265 -an -f mpegts imagecard_N.ts`
+/// 3. Concatenate all `.ts` segments with the concat demuxer:
+///    - Clips only: `-c copy` (fast, lossless)
+///    - Mixed (clips + image cards): re-encode with the same codec so that all
+///      frames share identical encoder parameters.  `-c copy` fails here because
+///      the hardware encoder (iPhone) and the software encoder (libx264/libx265)
+///      produce incompatible parameter sets (SPS/PPS/VPS), and the MP4 container
+///      stores only the first segment's parameters.
 ///
 /// Using MPEG-TS as the intermediate format eliminates two problems:
 /// • Stutter at clip joins: inpoint/outpoint in the concat demuxer causes GOP
@@ -170,7 +175,8 @@ final class FFmpegExporter: @unchecked Sendable {
                     ffmpegPath: ffmpegPath,
                     clip: clip,
                     outputURL: segURL,
-                    segmentIndex: index
+                    segmentIndex: index,
+                    stripAudio: hasImageCards
                 )
                 segmentURLs[index] = segURL
                 clipCount += 1
@@ -217,7 +223,8 @@ final class FFmpegExporter: @unchecked Sendable {
             ffmpegPath: ffmpegPath,
             listURL: listURL,
             outputURL: outputURL,
-            stripAudio: hasImageCards
+            stripAudio: hasImageCards,
+            videoInfo: hasImageCards ? videoInfo : nil
         )
 
         await MainActor.run {
@@ -282,20 +289,23 @@ final class FFmpegExporter: @unchecked Sendable {
         ffmpegPath: String,
         clip: Clip,
         outputURL: URL,
-        segmentIndex: Int
+        segmentIndex: Int,
+        stripAudio: Bool
     ) async throws {
         let inSec  = CMTimeGetSeconds(clip.inPoint)
         let duration = CMTimeGetSeconds(clip.outPoint) - inSec
 
-        let args: [String] = [
+        var args: [String] = [
             "-y",
             "-ss",  String(format: "%.6f", inSec),
             "-i",   clip.source.url.path,
             "-t",   String(format: "%.6f", duration),
             "-c",   "copy",
-            "-f",   "mpegts",
-            outputURL.path
         ]
+        // Drop audio early so every segment has the same stream layout
+        // (video-only), which the concat step requires for correct output.
+        if stripAudio { args.append("-an") }
+        args += ["-f", "mpegts", outputURL.path]
 
         let (exitCode, stderr) = try await runProcess(path: ffmpegPath, arguments: args)
         guard exitCode == 0 else {
@@ -406,17 +416,34 @@ final class FFmpegExporter: @unchecked Sendable {
         ffmpegPath: String,
         listURL: URL,
         outputURL: URL,
-        stripAudio: Bool
+        stripAudio: Bool,
+        videoInfo: VideoInfo?
     ) async throws {
         var args = [
             "-y",
             "-f",    "concat",
             "-safe", "0",
             "-i",    listURL.path,
-            "-c",    "copy"
         ]
-        // When image cards are present the stream layout is video-only;
-        // drop audio from clips too so all entries are uniform.
+
+        if stripAudio, let info = videoInfo {
+            // When image cards are present we must re-encode instead of stream
+            // copy.  Even though codec names match (both HEVC or both H.264),
+            // the VPS/SPS/PPS produced by libx265 differ from the iPhone
+            // hardware encoder.  The MP4 container stores only the first
+            // segment's parameter sets; a player that initialises its decoder
+            // from those parameters cannot decode image-card frames whose
+            // parameters are different, resulting in black frames.
+            //
+            // Re-encoding the concat output with a single encoder guarantees
+            // uniform parameters throughout the file.
+            let encoder = info.codecName == "hevc" ? "libx265" : "libx264"
+            let crf     = info.codecName == "hevc" ? "23" : "18"
+            args += ["-c:v", encoder, "-preset", "fast", "-crf", crf, "-pix_fmt", "yuv420p"]
+        } else {
+            args += ["-c", "copy"]
+        }
+
         if stripAudio { args.append("-an") }
         args.append(outputURL.path)
 

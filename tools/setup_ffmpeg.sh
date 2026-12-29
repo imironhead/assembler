@@ -1,28 +1,31 @@
 #!/usr/bin/env bash
 # setup_ffmpeg.sh
 #
-# Downloads a static arm64 FFmpeg build and places it in Assembler/Resources/.
-# Run this once before building the Xcode project.
+# Copies the Homebrew ffmpeg binary into Assembler/Resources/
+# so it can be bundled with the app.
 #
-# Source: evermeet.cx (static macOS builds maintained by Evermeet).
+# Note: Homebrew's ffmpeg is dynamically linked and only works on this machine.
+# This is fine for personal use. For distribution, a static build is needed.
 #
 # Usage:
-#   chmod +x tools/setup_ffmpeg.sh
 #   ./tools/setup_ffmpeg.sh
 
 set -euo pipefail
 
-DEST="$(dirname "$0")/../Assembler/Resources/ffmpeg"
-TMP_ZIP="$(mktemp -t ffmpeg_XXXXXX).zip"
+DEST="$(cd "$(dirname "$0")/.." && pwd)/Assembler/Resources/ffmpeg"
 
-echo "Downloading FFmpeg static build (arm64/macOS)..."
-curl -L "https://evermeet.cx/ffmpeg/getrelease/ffmpeg/zip" -o "$TMP_ZIP"
+# Try Homebrew locations
+for candidate in /opt/homebrew/bin/ffmpeg /usr/local/bin/ffmpeg; do
+    if [ -x "$candidate" ]; then
+        echo "Found ffmpeg at: $candidate"
+        cp "$candidate" "$DEST"
+        chmod +x "$DEST"
+        echo "Copied to: $DEST"
+        echo "Architecture: $(file "$DEST" | grep -oE 'arm64|x86_64' | head -1)"
+        exit 0
+    fi
+done
 
-echo "Extracting..."
-unzip -o "$TMP_ZIP" -d "$(dirname "$DEST")"
-mv -f "$(dirname "$DEST")/ffmpeg" "$DEST" 2>/dev/null || true
-chmod +x "$DEST"
-rm -f "$TMP_ZIP"
-
-echo "FFmpeg placed at: $DEST"
-echo "Architecture: $(file "$DEST" | grep -o 'arm64\|x86_64' | head -1)"
+echo "Error: ffmpeg not found. Install via Homebrew first:"
+echo "  brew install ffmpeg"
+exit 1

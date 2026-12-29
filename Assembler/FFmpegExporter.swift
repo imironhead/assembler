@@ -7,7 +7,6 @@ import CoreMedia
 enum ExportError: LocalizedError {
     case ffmpegNotFound
     case noClipsInTimeline
-    case segmentExtractionFailed(index: Int, stderr: String)
     case imageCardRenderFailed(index: Int, stderr: String)
     case concatFailed(stderr: String)
     case cancelled
@@ -18,8 +17,6 @@ enum ExportError: LocalizedError {
             return "FFmpeg binary not found in app bundle"
         case .noClipsInTimeline:
             return "No video clips found in timeline"
-        case .segmentExtractionFailed(let index, let stderr):
-            return "Segment \(index + 1) extraction failed: \(stderr)"
         case .imageCardRenderFailed(let index, let stderr):
             return "Image card \(index + 1) render failed: \(stderr)"
         case .concatFailed(let stderr):
@@ -46,15 +43,15 @@ private struct VideoInfo {
 ///
 /// Export steps:
 /// 1. Detect output resolution and frame rate from the first Clip using AVFoundation.
-/// 2. For each timeline item (in order):
-///    - Clip: extract in/out segment with `-c:v copy` (lossless video).
-///    - ImageCard: render static image to a video segment matching clip dimensions,
-///      with fade-in/out applied via the FFmpeg `fade` filter.
-/// 3. Concatenate all segments with the concat demuxer and `-c copy`.
+/// 2. For each ImageCard in the timeline, render a static-image segment matching
+///    clip dimensions, with fade-in/out applied via the FFmpeg `fade` filter.
+/// 3. Concatenate all items with the concat demuxer using inpoint/outpoint directives
+///    for Clips (so FFmpeg resets timestamps internally, avoiding duration drift) and
+///    pre-rendered temp files for ImageCards.
 ///
-/// When image cards are present, all segments are exported as video-only (no audio)
-/// to ensure the concat demuxer receives a uniform stream layout. For clip-only
-/// timelines, audio streams are preserved via `-c copy`.
+/// When image cards are present, `-an` is added to the concat pass so the demuxer
+/// receives a uniform (video-only) stream layout. For clip-only timelines, audio
+/// streams are preserved via `-c copy`.
 @Observable
 final class FFmpegExporter: @unchecked Sendable {
 
@@ -122,45 +119,38 @@ final class FFmpegExporter: @unchecked Sendable {
         let ffmpegPath = try resolveFFmpegPath()
         let videoInfo = try await detectVideoInfo(from: firstClip)
 
-        // When image cards are present, all segments must be video-only so the
-        // concat demuxer receives a uniform stream layout.
+        // When image cards are present, the concat pass must strip audio so the
+        // demuxer receives a uniform (video-only) stream layout from all entries.
         let hasImageCards = items.contains {
             if case .imageCard = $0 { return true } else { return false }
         }
 
-        let total = Double(items.count + 1)   // items + concat pass
+        let imageCardCount = items.filter {
+            if case .imageCard = $0 { return true } else { return false }
+        }.count
+        // Progress: one step per image card render, then one for the concat pass.
+        let total = Double(imageCardCount + 1)
 
-        // Temp directory for segment files and concat list
+        // Temp directory for image card segment files and the concat list.
         let tmpDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("assembler_export_\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
 
-        // --- Pass 1: render each timeline item to a segment file ---
-        var segmentURLs: [URL] = []
+        // --- Pass 1: render ImageCard items to temp segment files ---
+        // Clips do NOT need pre-extraction; they are referenced directly in the
+        // concat list via inpoint/outpoint, letting FFmpeg reset timestamps internally.
+        var imageCardURLs: [Int: URL] = [:]   // keyed by item index
+        var imageCardRenderIndex = 0
+
         for (index, item) in items.enumerated() {
             if isCancelled { throw ExportError.cancelled }
 
-            let segURL = tmpDir.appendingPathComponent("segment_\(index).mp4")
-
-            switch item {
-            case .clip(let clip):
+            if case .imageCard(let card) = item {
+                let segURL = tmpDir.appendingPathComponent("imagecard_\(index).mp4")
                 await MainActor.run {
-                    self.progress = Double(index) / total
-                    self.statusMessage = "Extracting clip \(index + 1) of \(items.count)…"
-                }
-                try await extractSegment(
-                    ffmpegPath: ffmpegPath,
-                    clip: clip,
-                    outputURL: segURL,
-                    segmentIndex: index,
-                    stripAudio: hasImageCards
-                )
-
-            case .imageCard(let card):
-                await MainActor.run {
-                    self.progress = Double(index) / total
-                    self.statusMessage = "Rendering image card \(index + 1) of \(items.count)…"
+                    self.progress = Double(imageCardRenderIndex) / total
+                    self.statusMessage = "Rendering image card \(imageCardRenderIndex + 1) of \(imageCardCount)…"
                 }
                 try await createImageCardSegment(
                     ffmpegPath: ffmpegPath,
@@ -169,29 +159,48 @@ final class FFmpegExporter: @unchecked Sendable {
                     videoInfo: videoInfo,
                     segmentIndex: index
                 )
+                imageCardURLs[index] = segURL
+                imageCardRenderIndex += 1
             }
-
-            segmentURLs.append(segURL)
         }
 
         if isCancelled { throw ExportError.cancelled }
 
-        // --- Pass 2: concat all segments ---
+        // --- Pass 2: build concat list and concatenate ---
         await MainActor.run {
-            self.progress = Double(items.count) / total
-            self.statusMessage = "Concatenating segments…"
+            self.progress = Double(imageCardCount) / total
+            self.statusMessage = "Concatenating…"
         }
 
+        // Build the concat demuxer list.
+        // Clips use inpoint/outpoint so FFmpeg handles seek and timestamp reset
+        // internally — no intermediate file, no duration drift.
+        // ImageCards reference their pre-rendered temp file.
+        var listLines: [String] = []
+        for (index, item) in items.enumerated() {
+            switch item {
+            case .clip(let clip):
+                let inSec  = CMTimeGetSeconds(clip.inPoint)
+                let outSec = CMTimeGetSeconds(clip.outPoint)
+                listLines.append("file '\(clip.source.url.path)'")
+                listLines.append(String(format: "inpoint %.6f", inSec))
+                listLines.append(String(format: "outpoint %.6f", outSec))
+            case .imageCard:
+                if let segURL = imageCardURLs[index] {
+                    listLines.append("file '\(segURL.path)'")
+                }
+            }
+        }
+        let listContent = listLines.joined(separator: "\n")
+
         let listURL = tmpDir.appendingPathComponent("concat.txt")
-        let listContent = segmentURLs
-            .map { "file '\($0.path)'" }
-            .joined(separator: "\n")
         try listContent.write(to: listURL, atomically: true, encoding: .utf8)
 
         try await runConcat(
             ffmpegPath: ffmpegPath,
             listURL: listURL,
-            outputURL: outputURL
+            outputURL: outputURL,
+            stripAudio: hasImageCards
         )
 
         await MainActor.run {
@@ -300,6 +309,8 @@ final class FFmpegExporter: @unchecked Sendable {
 
     // MARK: - FFmpeg helpers
 
+    // MARK: Resolve binary
+
     /// Copy the bundled ffmpeg binary to a temp location and ensure it is executable.
     private func resolveFFmpegPath() throws -> String {
         guard let bundledURL = Bundle.main.url(forResource: "ffmpeg", withExtension: nil) else {
@@ -320,54 +331,23 @@ final class FFmpegExporter: @unchecked Sendable {
         return tmpPath.path
     }
 
-    private func extractSegment(
-        ffmpegPath: String,
-        clip: Clip,
-        outputURL: URL,
-        segmentIndex: Int,
-        stripAudio: Bool
-    ) async throws {
-        let inSec  = CMTimeGetSeconds(clip.inPoint)
-        let outSec = CMTimeGetSeconds(clip.outPoint)
-
-        // -ss before -i: fast seek (stream copy). The cut aligns to the nearest
-        // keyframe; this is acceptable for lossless mode.
-        // -avoid_negative_ts make_zero: reset timestamps to start from 0 so that
-        // the concat demuxer produces a correct total duration.
-        var args = [
-            "-y",
-            "-ss", String(format: "%.6f", inSec),
-            "-to", String(format: "%.6f", outSec),
-            "-i",  clip.source.url.path,
-            "-c:v", "copy",
-            "-avoid_negative_ts", "make_zero"
-        ]
-        if stripAudio {
-            args.append("-an")
-        } else {
-            args += ["-c:a", "copy"]
-        }
-        args.append(outputURL.path)
-
-        let (exitCode, stderr) = try await runProcess(path: ffmpegPath, arguments: args)
-        guard exitCode == 0 else {
-            throw ExportError.segmentExtractionFailed(index: segmentIndex, stderr: stderr)
-        }
-    }
-
     private func runConcat(
         ffmpegPath: String,
         listURL: URL,
-        outputURL: URL
+        outputURL: URL,
+        stripAudio: Bool
     ) async throws {
-        let args = [
+        var args = [
             "-y",
             "-f",    "concat",
             "-safe", "0",
             "-i",    listURL.path,
-            "-c",    "copy",
-            outputURL.path
+            "-c",    "copy"
         ]
+        // When image cards are present the stream layout is video-only;
+        // drop audio from clips too so all entries are uniform.
+        if stripAudio { args.append("-an") }
+        args.append(outputURL.path)
 
         let (exitCode, stderr) = try await runProcess(path: ffmpegPath, arguments: args)
         guard exitCode == 0 else {

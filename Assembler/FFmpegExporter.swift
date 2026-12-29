@@ -400,12 +400,6 @@ final class FFmpegExporter: @unchecked Sendable {
             "-f", "mpegts",   // Use MPEG-TS so the concat demuxer handles mixed stream layouts robustly
             outputURL.path
         ]
-        // libx265 requires the -tag:v flag to ensure MPEG-TS marks the stream
-        // as HEVC so the concat demuxer and player identify it correctly.
-        if encoder == "libx265" {
-            args.insert(contentsOf: ["-tag:v", "hvc1"], at: args.count - 1)
-        }
-
         let (exitCode, stderr) = try await runProcess(path: ffmpegPath, arguments: args)
         guard exitCode == 0 else {
             throw ExportError.imageCardRenderFailed(index: segmentIndex, stderr: stderr)

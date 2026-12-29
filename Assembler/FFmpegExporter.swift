@@ -273,11 +273,15 @@ final class FFmpegExporter: @unchecked Sendable {
         let nominalFrameRate = try await track.load(.nominalFrameRate)
         let formatDescriptions = try await track.load(.formatDescriptions)
 
-        // Apply the preferred transform to get display-oriented dimensions
-        // (handles portrait videos where width/height are swapped by rotation).
-        let displaySize = naturalSize.applying(transform)
-        var width = Int(abs(displaySize.width).rounded())
-        var height = Int(abs(displaySize.height).rounded())
+        // Apply the preferred transform to get display-oriented dimensions.
+        // Use CGRectApplyAffineTransform (bounding-box of the rotated rect) rather than
+        // CGSize.applying(_:), because CGSize.applying includes the translation components
+        // (tx, ty) of the affine transform.  When a camera embeds a non-zero translation
+        // (e.g. Insta360 HEVC files), CGSize.applying returns incorrect dimensions, which
+        // causes image-card segments to be encoded at the wrong size.
+        let displayRect = CGRectApplyAffineTransform(CGRect(origin: .zero, size: naturalSize), transform)
+        var width = Int(displayRect.width.rounded())
+        var height = Int(displayRect.height.rounded())
 
         // Fall back to natural size if the transform produced zero dimensions.
         if width == 0 { width = Int(naturalSize.width) }
@@ -484,10 +488,28 @@ final class FFmpegExporter: @unchecked Sendable {
             args += ["-i", url.path]
         }
 
-        // Build the filter_complex string:
-        //   [0:v][1:v]...[N:v]concat=n=N+1:v=1:a=0[out]
-        let inputs = (0 ..< segmentURLs.count).map { "[\($0):v]" }.joined()
-        let filterComplex = "\(inputs)concat=n=\(segmentURLs.count):v=1:a=0[out]"
+        // Build the filter_complex string.
+        //
+        // Each input is first normalised to the target resolution, SAR, pixel format,
+        // and frame rate before being passed to the concat filter.  This is necessary
+        // because clip segments are stream-copied (native pixel dimensions, no rotation
+        // metadata in MPEG-TS) while image-card segments are re-encoded at the detected
+        // display dimensions.  When these differ the concat filter sees mismatched
+        // resolutions and produces frozen / garbled frames.
+        let w = videoInfo.width
+        let h = videoInfo.height
+        let fps = String(format: "%.6f", videoInfo.fps)
+
+        var filterParts: [String] = []
+        for i in 0 ..< segmentURLs.count {
+            let norm = "[\(i):v]scale=\(w):\(h):force_original_aspect_ratio=decrease," +
+                       "pad=\(w):\(h):(ow-iw)/2:(oh-ih)/2:color=black," +
+                       "setsar=1,format=yuv420p,fps=fps=\(fps)[v\(i)]"
+            filterParts.append(norm)
+        }
+        let concatInputs = (0 ..< segmentURLs.count).map { "[v\($0)]" }.joined()
+        filterParts.append("\(concatInputs)concat=n=\(segmentURLs.count):v=1:a=0[out]")
+        let filterComplex = filterParts.joined(separator: ";")
         args += ["-filter_complex", filterComplex, "-map", "[out]"]
 
         let encoder = videoInfo.codecName == "hevc" ? "libx265" : "libx264"

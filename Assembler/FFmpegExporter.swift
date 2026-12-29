@@ -7,6 +7,7 @@ import CoreMedia
 enum ExportError: LocalizedError {
     case ffmpegNotFound
     case noClipsInTimeline
+    case clipExtractionFailed(index: Int, stderr: String)
     case imageCardRenderFailed(index: Int, stderr: String)
     case concatFailed(stderr: String)
     case cancelled
@@ -17,6 +18,8 @@ enum ExportError: LocalizedError {
             return "FFmpeg binary not found in app bundle"
         case .noClipsInTimeline:
             return "No video clips found in timeline"
+        case .clipExtractionFailed(let index, let stderr):
+            return "Clip \(index + 1) extraction failed: \(stderr)"
         case .imageCardRenderFailed(let index, let stderr):
             return "Image card \(index + 1) render failed: \(stderr)"
         case .concatFailed(let stderr):
@@ -43,15 +46,17 @@ private struct VideoInfo {
 ///
 /// Export steps:
 /// 1. Detect output resolution and frame rate from the first Clip using AVFoundation.
-/// 2. For each ImageCard in the timeline, render a static-image segment matching
-///    clip dimensions, with fade-in/out applied via the FFmpeg `fade` filter.
-/// 3. Concatenate all items with the concat demuxer using inpoint/outpoint directives
-///    for Clips (so FFmpeg resets timestamps internally, avoiding duration drift) and
-///    pre-rendered temp files for ImageCards.
+/// 2. Pre-extract every timeline item to an MPEG-TS segment file:
+///    - Clip: `ffmpeg -ss <in> -i clip.mp4 -t <dur> -c copy -f mpegts clip_N.ts`
+///    - ImageCard: encode static image with `libx264 -an -f mpegts imagecard_N.ts`
+/// 3. Concatenate all `.ts` segments with the concat demuxer; `-an` is added when
+///    image cards are present (stream layout is then video-only throughout).
 ///
-/// When image cards are present, `-an` is added to the concat pass so the demuxer
-/// receives a uniform (video-only) stream layout. For clip-only timelines, audio
-/// streams are preserved via `-c copy`.
+/// Using MPEG-TS as the intermediate format eliminates two problems:
+/// • Stutter at clip joins: inpoint/outpoint in the concat demuxer causes GOP
+///   discontinuity; pre-extracted TS files have clean keyframe-aligned timestamps.
+/// • Image-card duration/playback: MP4 container with mixed stream layouts (v+a vs
+///   v-only) confuses the concat demuxer; MPEG-TS is far more robust here.
 @Observable
 final class FFmpegExporter: @unchecked Sendable {
 
@@ -119,38 +124,58 @@ final class FFmpegExporter: @unchecked Sendable {
         let ffmpegPath = try resolveFFmpegPath()
         let videoInfo = try await detectVideoInfo(from: firstClip)
 
-        // When image cards are present, the concat pass must strip audio so the
-        // demuxer receives a uniform (video-only) stream layout from all entries.
+        // When image cards are present the stream layout is video-only;
+        // drop audio from clips too so all entries are uniform.
         let hasImageCards = items.contains {
             if case .imageCard = $0 { return true } else { return false }
         }
 
-        let imageCardCount = items.filter {
-            if case .imageCard = $0 { return true } else { return false }
-        }.count
-        // Progress: one step per image card render, then one for the concat pass.
-        let total = Double(imageCardCount + 1)
+        // Progress: one step per segment (clip or image card), then one for the concat pass.
+        let total = Double(items.count + 1)
 
-        // Temp directory for image card segment files and the concat list.
+        // Temp directory for MPEG-TS segment files and the concat list.
         let tmpDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("assembler_export_\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
 
-        // --- Pass 1: render ImageCard items to temp segment files ---
-        // Clips do NOT need pre-extraction; they are referenced directly in the
-        // concat list via inpoint/outpoint, letting FFmpeg reset timestamps internally.
-        var imageCardURLs: [Int: URL] = [:]   // keyed by item index
-        var imageCardRenderIndex = 0
+        // --- Pass 1: pre-extract all timeline items to MPEG-TS segments ---
+        //
+        // Using MPEG-TS as the intermediate format solves two problems:
+        //   • Clip stutter: inpoint/outpoint causes GOP discontinuity at joins; pre-extracting
+        //     each clip to its own .ts with clean timestamps eliminates the need to
+        //     decode-and-discard across the join, so playback is smooth.
+        //   • Image card duration: the concat demuxer is unreliable when receiving mixed
+        //     stream layouts (clip v+a vs. image card v-only); MPEG-TS handles stream-layout
+        //     differences far more robustly than MP4 containers.
+        var segmentURLs: [Int: URL] = [:]   // keyed by item index
+        var clipCount = 0
+        var imageCardCount = 0
 
         for (index, item) in items.enumerated() {
             if isCancelled { throw ExportError.cancelled }
 
-            if case .imageCard(let card) = item {
-                let segURL = tmpDir.appendingPathComponent("imagecard_\(index).mp4")
+            switch item {
+            case .clip(let clip):
+                let segURL = tmpDir.appendingPathComponent("clip_\(index).ts")
                 await MainActor.run {
-                    self.progress = Double(imageCardRenderIndex) / total
-                    self.statusMessage = "Rendering image card \(imageCardRenderIndex + 1) of \(imageCardCount)…"
+                    self.progress = Double(index) / total
+                    self.statusMessage = "Extracting clip \(clipCount + 1)…"
+                }
+                try await extractClipSegment(
+                    ffmpegPath: ffmpegPath,
+                    clip: clip,
+                    outputURL: segURL,
+                    segmentIndex: index
+                )
+                segmentURLs[index] = segURL
+                clipCount += 1
+
+            case .imageCard(let card):
+                let segURL = tmpDir.appendingPathComponent("imagecard_\(index).ts")
+                await MainActor.run {
+                    self.progress = Double(index) / total
+                    self.statusMessage = "Rendering image card \(imageCardCount + 1)…"
                 }
                 try await createImageCardSegment(
                     ffmpegPath: ffmpegPath,
@@ -159,8 +184,8 @@ final class FFmpegExporter: @unchecked Sendable {
                     videoInfo: videoInfo,
                     segmentIndex: index
                 )
-                imageCardURLs[index] = segURL
-                imageCardRenderIndex += 1
+                segmentURLs[index] = segURL
+                imageCardCount += 1
             }
         }
 
@@ -168,27 +193,15 @@ final class FFmpegExporter: @unchecked Sendable {
 
         // --- Pass 2: build concat list and concatenate ---
         await MainActor.run {
-            self.progress = Double(imageCardCount) / total
+            self.progress = Double(items.count) / total
             self.statusMessage = "Concatenating…"
         }
 
-        // Build the concat demuxer list.
-        // Clips use inpoint/outpoint so FFmpeg handles seek and timestamp reset
-        // internally — no intermediate file, no duration drift.
-        // ImageCards reference their pre-rendered temp file.
+        // All entries are MPEG-TS files — no inpoint/outpoint directives needed.
         var listLines: [String] = []
-        for (index, item) in items.enumerated() {
-            switch item {
-            case .clip(let clip):
-                let inSec  = CMTimeGetSeconds(clip.inPoint)
-                let outSec = CMTimeGetSeconds(clip.outPoint)
-                listLines.append("file '\(clip.source.url.path)'")
-                listLines.append(String(format: "inpoint %.6f", inSec))
-                listLines.append(String(format: "outpoint %.6f", outSec))
-            case .imageCard:
-                if let segURL = imageCardURLs[index] {
-                    listLines.append("file '\(segURL.path)'")
-                }
+        for index in 0 ..< items.count {
+            if let segURL = segmentURLs[index] {
+                listLines.append("file '\(segURL.path)'")
             }
         }
         let listContent = listLines.joined(separator: "\n")
@@ -240,6 +253,39 @@ final class FFmpegExporter: @unchecked Sendable {
         let fps = nominalFrameRate > 0 ? Double(nominalFrameRate) : 30.0
 
         return VideoInfo(width: width, height: height, fps: fps)
+    }
+
+    // MARK: - Clip segment extraction
+
+    /// Extract a clip's in/out range to an MPEG-TS segment file using stream copy.
+    ///
+    /// Using MPEG-TS (instead of inpoint/outpoint in the concat demuxer) gives each
+    /// segment clean, independent timestamps at a keyframe boundary.  When the segments
+    /// are later concatenated the join is always at a keyframe, which eliminates the
+    /// decode-and-discard stutter that the inpoint/outpoint approach produces.
+    private func extractClipSegment(
+        ffmpegPath: String,
+        clip: Clip,
+        outputURL: URL,
+        segmentIndex: Int
+    ) async throws {
+        let inSec  = CMTimeGetSeconds(clip.inPoint)
+        let duration = CMTimeGetSeconds(clip.outPoint) - inSec
+
+        let args: [String] = [
+            "-y",
+            "-ss",  String(format: "%.6f", inSec),
+            "-i",   clip.source.url.path,
+            "-t",   String(format: "%.6f", duration),
+            "-c",   "copy",
+            "-f",   "mpegts",
+            outputURL.path
+        ]
+
+        let (exitCode, stderr) = try await runProcess(path: ffmpegPath, arguments: args)
+        guard exitCode == 0 else {
+            throw ExportError.clipExtractionFailed(index: segmentIndex, stderr: stderr)
+        }
     }
 
     // MARK: - Image card rendering
@@ -298,6 +344,7 @@ final class FFmpegExporter: @unchecked Sendable {
             "-preset", "fast",
             "-pix_fmt", "yuv420p",
             "-an",
+            "-f", "mpegts",   // Use MPEG-TS so the concat demuxer handles mixed stream layouts robustly
             outputURL.path
         ]
 
